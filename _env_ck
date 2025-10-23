@@ -1,0 +1,11 @@
+# Jira environment variables
+export JIRA_URL=https://jira.internal.macquarie.com
+export JIRA_SERVER=https://jira.internal.macquarie.com
+export JIRA_USER=cgmde_kd
+export JIRA_USERNAME=cgmde_kd
+export JIRA_PASSWORD=UF9P[b79Z+5kgTx
+export JIRA_API_TOKEN=UF9P[b79Z+5kgTx
+
+# PYTHONPATH
+export PYTHONPATH=$HOME/SourceTree/test_tools/testset_lib
+
