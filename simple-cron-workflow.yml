@@ -1,0 +1,110 @@
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: simple-cron-workflow
+spec:
+  schedule: "0 8 * * 6"  # Runs every Saturday at 8 AM
+  timezone: "Australia/Sydney"
+  suspend: true
+  concurrencyPolicy: "Forbid"
+  startingDeadlineSeconds: 0
+  workflowSpec:
+    entrypoint: pipeline
+    serviceAccountName: argo-workflows-server
+    parallelism: 20
+    volumes:
+      - name: aws-iam-token
+        projected:
+          defaultMode: 420
+          sources:
+            - serviceAccountToken:
+                audience: sts.amazonaws.com
+                expirationSeconds: 86400
+                path: token
+
+    templates:
+      - name: pipeline
+        dag:
+          tasks:
+            - name: generate-parameters
+              template: generate-parameters
+            - name: process-data
+              template: process-data
+              dependencies: [generate-parameters]
+              arguments:
+                parameters:
+                  - name: topicname
+                    value: {{tasks.generate-parameters.outputs.parameters.topicname}}
+                  - name: filenmlist
+                    value: {{tasks.generate-parameters.outputs.parameters.filenmlist}}
+                  - name: staticstring
+                    value: {{tasks.generate-parameters.outputs.parameters.staticstring}}
+
+
+      - name: generate-parameters
+        script:
+          image: "842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.10"
+          envFrom:
+            - configMapRef:
+                name: approle-config
+            - configMapRef:
+                name: privproxy-config
+          env:
+              - name: staticstring
+                value: "static-value"
+          command: [python]
+          volumeMounts:
+            - name: aws-iam-token
+              mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+          source: |
+            import json
+            import datetime
+
+            now = datetime.datetime.now()
+            topicname = f"topic-{now.strftime('%Y%m%d%H%M%S')}"
+            filenmlist = ["file1.txt", "file2.txt"]
+
+            print("Generating parameters")
+            print(f"topicname: {topicname}")
+            print(f"filenmlist: {filenmlist}")
+
+            with open("/file.json", "w") as f:
+                json.dump({"topicname": topicname, "filenmlist": filenmlist}, f)
+          outputs:
+            parameters:
+              - name: topicname
+                valueFrom:
+                  path: /file.json
+                  jqFilter: .topicname
+              - name: filenmlist
+                valueFrom:
+                  path: /file.json
+                  jqFilter: .filenmlist
+
+
+      - name: process-data
+        inputs:
+          parameters:
+            - name: topicname
+            - name: filenmlist
+            - name: staticstring
+        script:
+          image: "842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.10"
+          command: [python]
+          volumeMounts:
+            - name: aws-iam-token
+              mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+          source: |
+            import json
+            import os
+
+            topicname = "{{inputs.parameters.topicname}}"
+            filenmlist = "{{inputs.parameters.filenmlist}}"
+            # staticstring = os.environ['staticstring']
+
+            print(f"Processing data for topic: {topicname}")
+            print(f"Files to process: {filenmlist}")
+            # print(f"Static string: {staticstring}")
+            print(os.environ.get('AWS_ROLE_ARN'))
+            #print all os environment variables
+            print(os.environ)

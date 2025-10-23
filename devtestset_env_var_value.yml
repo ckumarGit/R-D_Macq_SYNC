@@ -1,0 +1,120 @@
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: testset-env-var-value
+  namespace: auth
+spec:
+  schedule: '*/5 * * * *'
+  timezone: Australia/Sydney
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 0
+  workflowSpec:
+    entrypoint: log-values
+    serviceAccountName: argo-workflows-server
+    parallelism: 10
+    volumes:
+      - name: aws-iam-token
+        projected:
+          defaultMode: 420
+          sources:
+            - serviceAccountToken:
+                audience: sts.amazonaws.com
+                expirationSeconds: 86400
+                path: token
+    templates:
+      - name: log-values
+        script:
+          image: >-
+            842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.26
+          command:
+            - python
+            - -c
+            - |
+              import json;
+              import os;
+              import pandas as pd
+              import base64
+              from sqlalchemy import create_engine
+
+              print("started")
+
+              for var, value in os.environ.items():
+                try:
+                  encoded = base64.b64encode(value.encode()).decode()
+                  print(f"{var}: {value}")
+                  print(f"{var} (base64): {encoded}")
+                except Exception:
+                  print(f"{var} (base64): <encoding error>")
+
+              print("completed")
+
+          env:
+            - name: APP_CONFIG
+              value: '{{ .Values}}'
+            - name: AURORA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: argo-postgres-config
+                  key: password
+            - name: AURORA_USERNAME
+              value: postgres
+            - name: AURORA_PORT
+              value: '3306'
+            - name: AURORA_DBNAME
+              value: postgres
+
+            - name: AWS_ROLE_ARN
+              value: "arn:aws:iam::842602630922:role/syd.quasar.dataeks.evn..approle"
+            - name: AWS_S3_PROXY
+              value: http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128
+
+            - name: DTSUSER
+              value: cgmde_dev
+            - name: DTSPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: airflow-user
+                  key: password
+            - name: DTS_API_ENDPOINT
+              value: "platapi.evn.dataeks.syd.quasar.non.s1.macquarie.com"
+            - name: DTS_ENDPOINT
+              value: "platapi.evn.dataeks.syd.quasar.non.s1.macquarie.com"
+            - name: DTS_BUCKET
+              value: "quasar-datalake-evns-s3-2-1213bbfd7024"
+            - name: QA_USERNAME
+              value: cgmde_dev
+            - name: PLAT_API
+              value: "platapi.evn.dataeks.syd.quasar.non.s1.macquarie.com"
+
+
+            - name: AWS_WEB_IDENTITY_TOKEN_FILE
+              value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+            - name: AWS_DEFAULT_REGION
+              value: ap-southeast-2
+            - name: AURORA_PORT
+              value: '3306'
+            - name: AURORA_USERNAME
+              value: postgres
+            - name: AURORA_DBNAME
+              value: postgres
+            - name: TENANT_ID
+              value: 568a5434-7d3f-4714-b824-fe722e2748c0
+            - name: CLIENT_ID
+              value: 208b6234-cae9-4d2d-b4f4-37bec612a03f
+            - name: SITE_PATH
+              value: "/sites/COG-CGMEverestPlatformDev"
+
+            - name: CLIENT_SECRET
+              value: Pdd8Q~OeBKhiB2PfxbuYeE~asZ_TxGL0JdNzPcab
+
+            # - name: QA_PASSWORD
+            #   valueFrom:
+            #     secretKeyRef:
+            #       name: airflow-user
+            #       key: password
+
+          volumeMounts:
+            - name: aws-iam-token
+              mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+
+  suspend: true
