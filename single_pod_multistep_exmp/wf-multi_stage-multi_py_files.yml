@@ -1,0 +1,82 @@
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  namespace: auth
+  name: test-multi-stage-multi-py-files
+spec:
+  schedule: 11 1 * * *
+  timezone: Asia/Kolkata
+  suspend: true
+  workflowSpec:
+    entrypoint: new-workflow
+    serviceAccountName: argo-workflows-server
+    volumes:
+      - name: aws-iam-token
+        projected:
+          defaultMode: 420
+          sources:
+            - serviceAccountToken:
+                audience: sts.amazonaws.com
+                expirationSeconds: 86400
+                path: token
+      - name: script-config
+        configMap:
+          name: step-scripts-configmap
+    templates:
+      - name: new-workflow
+        steps:
+          - 
+            - name: stage-1
+              template: single-pod-execution
+              arguments:
+                parameters:
+                  - name: stage
+                    value: "stage-1"
+          - 
+            - name: stage-2
+              template: single-pod-execution
+              arguments:
+                parameters:
+                  - name: stage
+                    value: "stage-2"
+
+      - name: single-pod-execution
+        inputs:
+          parameters:
+            - name: stage
+              description: "The stage to execute (e.g., stage-1, stage-2)"
+        script:
+          image: 842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.13
+          envFrom:
+            - configMapRef:
+                name: approle-config
+          env:
+            - name: ARGO_INPUT_STAGE
+              value: "{{inputs.parameters.stage}}"
+          volumeMounts:
+            - name: aws-iam-token
+              mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+            - name: script-config
+              mountPath: /scripts
+
+          command:
+            - python
+            - -c
+            - |
+              import os
+              import logging
+              logging.basicConfig(level=logging.INFO)
+              # Simulate different stages
+              logging.info("Starting the script")
+              stage = ""
+              stage = os.getenv("ARGO_INPUT_STAGE", "input-error")
+              logging.info(f"Current stage: {stage}")
+              # Execute different logic based on the stage
+              if stage == "stage-1":
+                  logging.info("Executing Stage 1")
+                  # Add logic for Stage 1
+              elif stage == "stage-2":
+                  logging.info("Executing Stage 2")
+                  # Add logic for Stage 2
+              else:
+                  logging.error(f"Unknown stage: {stage}")

@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  namespace: auth
+  name: test-one-stage-multi-py-files
+spec:
+  schedule: 11 1 * * *
+  timezone: Asia/Kolkata
+  suspend: true
+  workflowSpec:
+    entrypoint: new-workflow
+    volumes:
+      - name: script-config
+        configMap:
+          name: step-scripts-configmap
+    templates:
+      - name: new-workflow
+        container:
+          image: 842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.13
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              ls -l /scripts
+              cat /scripts/step1.py
+              python /scripts/step1.py
+              echo "Executing step 1"
+              python /scripts/step1.py
+              echo "Executing step 2"
+              python /scripts/step2.py
+              echo "Executing step 3"
+              python /scripts/step3.py
+              echo "Executing step 4"
+              python /scripts/step4.py
+          volumeMounts:
+            - name: script-config
+              mountPath: /scripts

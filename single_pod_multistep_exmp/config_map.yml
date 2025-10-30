@@ -1,0 +1,23 @@
+#Usage: 
+#create: kubectl apply -f config_map.yml
+#Read: kubectl get configmap step-scripts-configmap -n auth -o yaml
+#Read: k describe cm -n auth step-scripts-configmap
+#Delete: kubectl delete configmap step-scripts-configmap -n auth
+#Update: kubectl apply -f config_map.yml
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: step-scripts-configmap
+  namespace: auth
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true
+data:
+  step1.py: |
+    print("Executing Step 1")
+  step2.py: |
+    print("Executing Step 2")
+  step3.py: |
+    print("Executing Step 3")
+  step4.py: |
+    print("Executing Step 4")
