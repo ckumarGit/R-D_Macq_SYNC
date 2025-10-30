@@ -1,0 +1,11 @@
+requirements:
+  text:
+    List all the Test cases with their IDs and titles that are associated with the following JIRA tasks. Provide a concise summary and detailed description for each task, ensuring clarity and completeness.
+  confluence_links:
+  - https://macquarie.atlassian.net/wiki/spaces/CGMDE/pages/1175973870/Offline+Capability+Automation+Design+Document+WIP
+
+jira_references:
+- CGMDE-46747
+- CGMDE-46743
+
+output_dir: ./output/consolidate_jira/

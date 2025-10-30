@@ -1,0 +1,41 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: example-workflow-
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    steps:
+    - - name: run-config-map-two
+         template: config-map-two-template
+
+  - name: config-map-two-template
+    script:
+      image: python:3.8
+      command: [python, -c]
+      source: |
+        import os
+        import sys
+        from kubernetes import client, config
+
+        # Load the script from ConfigMap One
+        config.load_incluster_config()
+        v1 = client.CoreV1Api()
+        config_map_one = v1.read_namespaced_config_map(name="config-map-one", namespace="default")
+        with open("/config_map_one.py", "w") as f:
+            f.write(config_map_one.data["script"])
+
+        # Load the script from ConfigMap Two
+        config_map_two = v1.read_namespaced_config_map(name="config-map-two", namespace="default")
+        with open("/config_map_two.py", "w") as f:
+            f.write(config_map_two.data["script"])
+
+        # Import the classes from the config maps
+        sys.path.insert(0, "/")
+        from config_map_two import ConfigMapTwo
+
+        # Create an instance of ConfigMapTwo and call its methods
+        instance = ConfigMapTwo()
+        instance.method_one("Hello from Argo Workflow")
+        instance.method_two()

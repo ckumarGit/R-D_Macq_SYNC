@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-map-one
+data:
+  script: |
+    class ConfigMapOne:
+        def method_one(self, arg):
+            print(f"ConfigMap One: Received parameter: {arg}")
+
+        def method_two(self):
+            print("ConfigMap One: Always the same message")

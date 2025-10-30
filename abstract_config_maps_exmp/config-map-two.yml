@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-map-two
+data:
+  script: |
+    from config_map_one import ConfigMapOne
+
+    class ConfigMapTwo(ConfigMapOne):
+        def method_one(self, arg):
+            super().method_one(arg)
+            print("ConfigMap Two: Additional message")
+
+        def method_two(self):
+            print("ConfigMap Two: Local message")

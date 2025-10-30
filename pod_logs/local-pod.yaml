@@ -1,0 +1,116 @@
+metadata:
+  name: local-pod
+  namespace: auth
+  annotations:
+    cronworkflows.argoproj.io/last-used-schedule: CRON_TZ=Australia/Sydney 35 3 * * *
+
+spec:
+  workflowSpec:
+    templates:
+      - name: pipeline
+        dag:
+          tasks:
+            - name: pod-test
+              template: pod-test
+              continueOn:
+                failed: true
+      - name: pod-test
+        container:
+          name: ''
+          image: >-
+            842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.15
+          command:
+            - python
+            - '-c'
+            - |
+              import os
+              import logging
+              from pod_logs import *
+              logging.info("Starting Process stage")
+              get_pod_logs(namespace="auth",
+                                  pod_name_prefix=None,
+                                  label_selector="app=everest-rls-cls-service")
+              logging.info("Process stage end")
+          envFrom:
+            - configMapRef:
+                name: approle-config
+          env:
+            - name: WORKFLOW_NAME
+              value: '{{workflow.name}}'
+            - name: AWS_WEB_IDENTITY_TOKEN_FILE
+              value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+            - name: AWS_DEFAULT_REGION
+              value: ap-southeast-2
+            - name: AURORA_PORT
+              value: '3306'
+            - name: AURORA_USERNAME
+              value: postgres
+            - name: AURORA_DBNAME
+              value: postgres
+            - name: AURORA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: argo-postgres-config
+                  key: password
+            - name: REDSHIFT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redshift-user
+                  key: password
+            - name: REDSHIFT_SUPERUSER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cgmev-security-qa4
+                  key: password
+            - name: WORKFLOW_NAME
+              value: '{{workflow.name}}'
+            - name: AWS_WEB_IDENTITY_TOKEN_FILE
+              value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+            - name: AWS_DEFAULT_REGION
+              value: ap-southeast-2
+            - name: AWS_STS_REGIONAL_ENDPOINTS
+              value: regional
+            - name: AURORA_PORT
+              value: '3306'
+            - name: AURORA_USERNAME
+              value: postgres
+            - name: AURORA_DBNAME
+              value: postgres
+            - name: REDSHIFT_USERNAME
+              value: redshift
+            - name: AURORA_PORT
+              value: '3306'
+            - name: REDSHIFT_PORT
+              value: '5439'
+            - name: REDSHIFT_DBNAME
+              value: main
+            - name: REDSHIFT_SUPERUSER_NAME
+              value: cgmev_security_qa4
+          resources: {}
+          volumeMounts:
+            - name: aws-iam-token
+              mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+            - name: pod-logs
+              mountPath: /pod_logs.py
+              subPath: pod_logs.py
+    entrypoint: pipeline
+    arguments: {}
+    serviceAccountName: argo-workflows-server
+    volumes:
+      - name: aws-iam-token
+        projected:
+          sources:
+            - serviceAccountToken:
+                audience: sts.amazonaws.com
+                expirationSeconds: 86400
+                path: token
+          defaultMode: 420
+      - name: pod-logs
+        configMap:
+          name: pod-logs
+    parallelism: 22
+  schedule: 35 3 * * *
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 0
+  timezone: Australia/Sydney
+  suspend: true
