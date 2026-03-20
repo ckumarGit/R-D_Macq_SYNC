@@ -1,0 +1,92 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ckuma2
+  namespace: auth
+spec:
+  containers:
+  - name: ckuma2
+    image: "842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.31"
+    ports:
+    - containerPort: 80
+    command: ['sh', '-c', 'pip install jira sqlalchemy yml pyyaml && apt-get update && apt install -y vim git && echo awscli running for 1 hour! && sleep infinity']
+    envFrom:
+    - configMapRef:
+        name: privproxy-config
+    - configMapRef:
+        name: approle-config
+    env:
+    - name: AWS_ROLE_ARN
+      value: "arn:aws:iam::842602630922:role/syd.quasar.dataeks.evn..approle"
+    - name: AWS_WEB_IDENTITY_TOKEN_FILE
+      value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+    - name: AWS_REGION
+      value: ap-southeast-2
+    - name: AWS_DEFAULT_REGION
+      value: ap-southeast-2
+    - name: S3_BUC
+      value: "quasar-datalake-evns-s3-2-1213bbfd7024"
+    - name: AWS_PAGER
+      value: ""
+    - name: HTTPS_PROXY
+      value: "http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128"
+    - name: HTTP_PROXY
+      value: "http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128"
+    - name: http_proxy
+      value: "http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128"
+    - name: https_proxy
+      value: "http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128"
+    - name: STS_TOKEN_DURATION
+      value: "43200"
+    - name: INGESTION_API_ENDPOINT
+      value: "platapi.evn.dataeks.syd.quasar.non.s1.macquarie.com"
+    - name: REDSHIFT_ENDPOINT
+      value: "redshift.evn.redshift.syd.quasar.non.s1.macquarie.com"
+    - name: REDSHIFT_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: redshift-user
+          key: password
+    - name: AURORA_ENDPOINT
+      value: "aurorapostgres.evnm.datalake.syd.quasar.non.s1.macquarie.com"
+    - name: AURORA_PASSWORD
+      valueFrom:
+       secretKeyRef:
+          name: argo-postgres-config
+          key: password
+    - name: DTSPASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: cgmev-eveqa-dev
+          key: password
+    - name: DTSUSER
+      value: cgmev_eveqa_dev
+
+    - name: JIRA_USERNAME
+      valueFrom:
+        secretKeyRef:
+          name: cgmeks-stash-secret
+          key: username
+    - name: JIRA_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: cgmeks-stash-secret
+          key: password
+    - name: JIRA_SERVER
+      value: "https://jira.internal.macquarie.com"
+
+
+    volumeMounts:
+    - mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+      name: aws-iam-token
+      readOnly: true
+
+  volumes:
+  - name: aws-iam-token
+    projected:
+      defaultMode: 420
+      sources:
+      - serviceAccountToken:
+          audience: sts.amazonaws.com
+          expirationSeconds: 86400
+          path: token
