@@ -1,0 +1,22 @@
+ckuma2@H9Y20JKQND testset_runner % cat ~/cmdec2/enter
+#!/bin/bash
+
+if [ -z "$1" ]; then
+  read -p "Enter pod name: " podname
+else
+  podname="$1"
+fi
+
+kubectl -n auth exec --stdin --tty ckuma2 -- /bin/bash
+ckuma2@H9Y20JKQND testset_runner %
+ckuma2@H9Y20JKQND testset_runner %
+ckuma2@H9Y20JKQND testset_runner % cat ~/cmd/from_chaidev_s3
+aws s3 cp s3://quasar-datalake-evns-s3-2-1213bbfd7024/FIT/chai_cmd/ . --recursive
+ckuma2@H9Y20JKQND testset_runner %
+
+root@ckuma2:/cmd# cat ec/pod-ec2
+# pod-ec2
+# Usage: source pod-ec2 [optional_path]
+POD_PATH="${1:-/pod}"
+kubectl cp auth/ckuma2:cmd/ec .
+root@ckuma2:/cmd#
