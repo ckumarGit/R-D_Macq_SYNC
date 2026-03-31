@@ -42,11 +42,6 @@ spec:
       value: "platapi.evn.dataeks.syd.quasar.non.s1.macquarie.com"
     - name: REDSHIFT_ENDPOINT
       value: "redshift.evn.redshift.syd.quasar.non.s1.macquarie.com"
-    - name: REDSHIFT_PASSWORD
-      valueFrom:
-        secretKeyRef:
-          name: redshift-user
-          key: password
     - name: AURORA_ENDPOINT
       value: "aurorapostgres.evnm.datalake.syd.quasar.non.s1.macquarie.com"
     - name: AURORA_PASSWORD
@@ -54,6 +49,15 @@ spec:
        secretKeyRef:
           name: argo-postgres-config
           key: password
+
+    - name: EVEQA_USER
+      value: cgmev_eveqa_dev
+    - name: EVEQA_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: cgmev-eveqa-dev
+          key: password
+
     - name: DTSPASSWORD
       valueFrom:
         secretKeyRef:
