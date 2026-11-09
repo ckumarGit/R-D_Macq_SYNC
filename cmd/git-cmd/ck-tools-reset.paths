@@ -1,0 +1,10 @@
+# One path per line. Blank lines and lines starting with # are ignored.
+# Paths should normally be relative to the repo passed to ck-tools-reset.sh.
+# Absolute /workspace/<repo>/... paths are also accepted and remapped to the
+# current checkout of the same repo when needed.
+
+# Directories
+chai
+
+# Files
+# scripts/helm_render_cm.sh

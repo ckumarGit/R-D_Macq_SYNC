@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Start a Claude long-delegation turn; requires --print and --session-id/--resume.
+# Commands used:
+#   claude --dangerously-skip-permissions [--max-budget-usd 25] "$@"   # run Claude, 25 USD cap unless one is passed
+
+set -euo pipefail
+
+has_budget=false
+has_print=false
+has_session=false
+
+for arg in "$@"; do
+  case "$arg" in
+    --max-budget-usd|--max-budget-usd=*)
+      has_budget=true
+      ;;
+    -p|--print)
+      has_print=true
+      ;;
+    --session-id|--session-id=*|--resume|--resume=*)
+      has_session=true
+      ;;
+  esac
+done
+
+if ! $has_print; then
+  echo "startclaudelongdelegation requires --print or -p because long delegation relies on print-mode session continuity and budget tracking." >&2
+  exit 2
+fi
+
+if ! $has_session; then
+  echo "startclaudelongdelegation requires --session-id on the first turn or --resume on later turns so the same Claude long session is reused." >&2
+  exit 2
+fi
+
+if $has_budget; then
+  exec claude --dangerously-skip-permissions "$@"
+else
+  exec claude --dangerously-skip-permissions --max-budget-usd 25 "$@"
+fi
