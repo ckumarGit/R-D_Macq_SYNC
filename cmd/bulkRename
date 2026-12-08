@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+
+if (( $# > 3 )); then
+    printf 'Usage: bulkRename <location> <prefix-to-replace> <new-text>\n' >&2
+    exit 2
+fi
+
+location="${1:-}"
+prefix="${2:-}"
+new_text="${3:-}"
+
+if [[ -z "$location" ]]; then
+    read -r -p 'Location: ' location || exit 1
+fi
+if [[ -z "$prefix" ]]; then
+    read -r -p 'Prefix to replace: ' prefix || exit 1
+fi
+if (( $# < 3 )); then
+    read -r -p 'New text: ' new_text || exit 1
+fi
+
+if [[ ! -d "$location" ]]; then
+    printf 'Location is not a directory: %s\n' "$location" >&2
+    exit 1
+fi
+if [[ -z "$prefix" ]]; then
+    printf 'Prefix to replace must not be empty.\n' >&2
+    exit 1
+fi
+if [[ "$new_text" == */* ]]; then
+    printf 'New text must not contain a slash.\n' >&2
+    exit 1
+fi
+
+directory="${location%/}"
+if [[ -z "$directory" ]]; then
+    directory='/'
+fi
+
+renamed=0
+skipped=0
+failed=0
+shopt -s dotglob nullglob
+
+for source_path in "$directory"/*; do
+    [[ -f "$source_path" ]] || continue
+
+    filename="${source_path##*/}"
+    [[ "$filename" == "$prefix"* ]] || continue
+
+    remainder="${filename#"$prefix"}"
+    destination_path="$directory/$new_text$remainder"
+
+    if [[ "$source_path" == "$destination_path" ]]; then
+        ((skipped += 1))
+        printf 'Skipped unchanged name: %s\n' "$filename"
+        continue
+    fi
+
+    if [[ -e "$destination_path" || -L "$destination_path" ]]; then
+        ((skipped += 1))
+        printf 'Skipped existing destination: %s\n' "${destination_path##*/}"
+        continue
+    fi
+
+    if ! mv -n -- "$source_path" "$destination_path"; then
+        ((failed += 1))
+        printf 'Failed to rename: %s\n' "$filename" >&2
+    elif [[ -e "$source_path" || -L "$source_path" ]]; then
+        ((skipped += 1))
+        printf 'Skipped existing destination: %s\n' "${destination_path##*/}"
+    else
+        ((renamed += 1))
+        printf 'Renamed: %s -> %s\n' "$filename" "${destination_path##*/}"
+    fi
+done
+
+printf 'Finished: %d renamed, %d skipped, %d failed.\n' "$renamed" "$skipped" "$failed"
+(( failed == 0 ))
