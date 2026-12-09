@@ -3,7 +3,9 @@ Usage:
     python pack_cm_prtest.py [target_directory]
 
 Description:
-    This script generates a Kubernetes ConfigMap YAML file from all Python files (excluding test files and itself) in the specified target directory.
+    This script generates a Kubernetes ConfigMap YAML file from automation text files
+    (Python/Robot/JSON/YAML, excluding test Python files and itself) in the
+    specified target directory.
     If no directory is provided, it uses the directory where this script is located.
 
 Example:
@@ -22,16 +24,30 @@ def get_target_directory():
     return Path(__file__).parent.resolve()
 
 def get_configmap_name(directory: Path) -> str:
-    return f"{directory.name.replace('_', '-')}-pr-test.yaml"
+    return f"{directory.name.replace('_', '-')}-chai-test.yaml"
 
-def collect_python_files(directory: Path):
+def collect_pack_files(directory: Path):
     current_script = Path(__file__).name
-    return [f for f in directory.glob('*.py') if not f.name.startswith('test_') and f.name != current_script]
+    allowed_suffixes = {'.py', '.robot', '.json', '.yml', '.yaml'}
+    files = []
+
+    for file_path in directory.iterdir():
+        if not file_path.is_file():
+            continue
+        if file_path.name == current_script:
+            continue
+        if file_path.suffix.lower() not in allowed_suffixes:
+            continue
+        if file_path.suffix.lower() == '.py' and file_path.name.startswith('test_'):
+            continue
+        files.append(file_path)
+
+    return sorted(files, key=lambda p: p.name)
 
 def main():
     target_dir = get_target_directory()
     configmap_name = get_configmap_name(target_dir)
-    py_files = collect_python_files(target_dir)
+    source_files = collect_pack_files(target_dir)
 
     configmap_lines = [
         "kind: ConfigMap",
@@ -44,9 +60,9 @@ def main():
         "data:",
     ]
 
-    for py_file in py_files:
-        configmap_lines.append(f"  {py_file.name}: | #py")
-        with py_file.open('r') as f:
+    for source_file in source_files:
+        configmap_lines.append(f"  {source_file.name}: |")
+        with source_file.open('r') as f:
             for line in f:
                 configmap_lines.append(f"    {line.rstrip()}")
 

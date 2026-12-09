@@ -1,12 +1,13 @@
 apiVersion: v1
 kind: Pod
 metadata:
-  name: ckuma2
+  name: sanb
   namespace: auth
 spec:
   containers:
-  - name: ckuma2
-    image: "842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.31"
+  - name: sanb
+    image: "842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.120"
+    imagePullPolicy: Always
     ports:
     - containerPort: 80
     command: ['sh', '-c', 'pip install jira sqlalchemy yml pyyaml && apt-get update && apt install -y vim git && echo awscli running for 1 hour! && sleep infinity']

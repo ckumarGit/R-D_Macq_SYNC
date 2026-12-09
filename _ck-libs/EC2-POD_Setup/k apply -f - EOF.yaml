@@ -1,0 +1,12 @@
+k apply -f - <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo
+  namespace: auth
+spec:
+  containers:
+    - name: demo
+      image: 842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.107
+      imagePullPolicy: Always
+EOF
