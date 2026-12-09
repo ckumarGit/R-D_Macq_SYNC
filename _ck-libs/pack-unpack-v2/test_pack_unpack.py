@@ -341,7 +341,8 @@ class ModeCSupport(Base):
 
     def apply(self, pack, target, **kwargs):
         kwargs.setdefault("assume_yes", True)
-        return pu.apply_delta_pack(pack, target, log=QUIET, **kwargs)
+        kwargs.setdefault("log", QUIET)
+        return pu.apply_delta_pack(pack, target, **kwargs)
 
 
 
@@ -512,6 +513,14 @@ class ReviewFixTests(ModeCSupport):
         build(new, {"a.txt": b"a", "aux.txt": b"x"})
         self.assertTrue(any("aux.txt" in w for w in self.make_pack(old, new).warnings))
 
+    def test_delta_pack_also_warns_about_windows_unsafe_names_in_the_old_folder(self):
+        old, new = self.tmp / "old", self.tmp / "new"
+        build(old, {"a.txt": b"a", "con.txt": b"x", "both.": b"y"})
+        build(new, {"a.txt": b"a", "both.": b"y"})
+        warnings = self.make_pack(old, new).warnings
+        self.assertTrue(any(w.startswith("old folder: con.txt") for w in warnings))
+        self.assertEqual(sum("both." in w for w in warnings), 1)  # present in both trees: warned once, not labelled old
+
     def test_cli_does_not_crash_on_cp1252_output(self):
         src = self.tmp / "src"
         build(src, {"a.txt": b"a"})
@@ -575,6 +584,242 @@ class ModeCTests(ModeCSupport):
         self.assertIn("'sub'", str(ctx.exception))
         self.assertEqual(everything(target), before)
         self.assertEqual(leftovers(self.tmp), [])
+
+    def mismatch_message(self, pack, target):
+        with self.assertRaises(pu.PackError) as ctx:
+            self.apply(pack, target, verify_only=True)
+        return str(ctx.exception)
+
+    def test_mismatch_names_each_kind_of_differing_file(self):
+        _old, _new, target, pack, _ = self.prepare()
+        (target / "mod.txt").write_bytes((target / "mod.txt").read_bytes().replace(b"\n", b"\r\n"))
+        (target / "modnoeol.txt").write_bytes(b"something else entirely\n")
+        (target / "gone.txt").unlink()
+        (target / "sub" / "extra.txt").write_bytes(b"not in the pack\n")
+        os.chmod(target / "keep.txt", 0o755)
+        message = self.mismatch_message(pack, target)
+        self.assertIn("line endings differ only (CRLF here, LF in the pack's old folder): 'mod.txt'", message)
+        self.assertIn("content differs", message)
+        self.assertIn(": 'modnoeol.txt'", message)
+        self.assertIn("missing in this folder: 'gone.txt'", message)
+        self.assertIn("extra in this folder: 'sub/extra.txt'", message)
+        self.assertIn("permissions differ (755 here, 644 in the pack's old folder): 'keep.txt'", message)
+
+    def test_mismatch_on_windows_branch_ignores_permissions_but_names_content(self):
+        _old, _new, target, pack, _ = self.prepare()
+        os.chmod(target / "keep.txt", 0o755)
+        (target / "sub" / "inner.txt").write_bytes(b"edited\n")
+        self.assertIn("permissions differ", self.mismatch_message(pack, target))
+        with mock.patch.object(pu, "_has_real_modes", return_value=False):
+            message = self.mismatch_message(pack, target)
+        self.assertIn("'sub/inner.txt'", message)
+        self.assertNotIn("keep.txt", message)
+
+    def test_long_lists_are_truncated_and_hostile_index_entries_are_safe(self):
+        _old, _new, target, pack, _ = self.prepare()
+        parsed = pu._read_delta_pack(pack, 1024)[1]
+        for number in range(30):
+            (target / f"extra{number}.txt").write_bytes(b"x\n")
+        message = self.mismatch_message(pack, target)
+        self.assertIn("... and ", message)
+        parsed["old_index"]["keep.txt"] = ["x", None, "aaaa"]
+        parsed["old_index"]["mod.txt"] = [420, 1, ""]
+        parsed["old_index"]["evil\n\x1b[31m"] = [420, 1, "aaaa"]
+        with mock.patch.object(pu, "_read_delta_pack", return_value=("AAAAAAAA", parsed, [])):
+            message = self.mismatch_message(pack, target)
+        self.assertNotIn("\x1b", message)
+        self.assertIn("'evil\\n\\x1b[31m'", message)
+
+    def test_mismatch_with_a_pack_that_has_no_file_list_says_so(self):
+        _old, _new, target, pack, _ = self.prepare()
+        (target / "mod.txt").write_bytes(b"edited\n")
+        parsed = pu._read_delta_pack(pack, 1024)[1]
+        parsed.pop("old_index")
+        with mock.patch.object(pu, "_read_delta_pack", return_value=("AAAAAAAA", parsed, [])):
+            message = self.mismatch_message(pack, target)
+        self.assertIn("no file list", message)
+        self.assertIn("'.'", message)
+
+    def test_mismatch_reports_folder_count_when_an_empty_folder_is_missing(self):
+        _old, _new, target, pack, _ = self.prepare()
+        (target / "emptyold").rmdir()
+        message = self.mismatch_message(pack, target)
+        self.assertIn("'emptyold'", message)
+        self.assertIn("Folder missing here", message)
+
+    def crlf_copy_of_old(self, old):
+        target = self.tmp / "crlf_target"
+        shutil.copytree(old, target, symlinks=True)
+        for item in pu.scan_tree(target).files:
+            data = item.full.read_bytes()
+            if b"\0" not in data:
+                item.full.write_bytes(data.replace(b"\n", b"\r\n"))
+        return target
+
+    def test_normalize_eol_applies_to_a_crlf_converted_base_and_default_refuses(self):
+        old, new, _target, pack, _ = self.prepare()
+        target = self.crlf_copy_of_old(old)
+        with self.assertRaises(pu.PackError) as ctx:
+            self.apply(pack, target)
+        self.assertIn("line endings differ only", str(ctx.exception))
+        logged = []
+        self.apply(pack, target, normalize_eol=True, log=logged.append)
+        self.assertEqual(sum("11 file(s) differ" in note for note in logged), 1)  # every text file; bin.dat has NULs
+        self.assertEqual(managed(target), managed(new))
+
+    def test_normalize_eol_out_dir_and_verify_only_and_leaves_real_crlf_files_alone(self):
+        old, new, _target, pack, _ = self.prepare()
+        target = self.crlf_copy_of_old(old)
+        before = everything(target)
+        self.apply(pack, target, verify_only=True, normalize_eol=True)
+        self.assertEqual(everything(target), before)
+        out = self.tmp / "outdir"
+        out.mkdir()
+        self.apply(pack, target, out_dir=out, normalize_eol=True)
+        self.assertEqual(managed(out / "new"), managed(new))
+        self.assertEqual(everything(target), before)
+        self.assertEqual((out / "new" / "crlf.txt").read_bytes(), b"a\r\nX\r\nb\r\n")
+
+    def test_normalize_eol_still_refuses_other_differences_and_old_packs(self):
+        old, _new, _target, pack, _ = self.prepare()
+        target = self.crlf_copy_of_old(old)
+        (target / "keep.txt").write_bytes(b"really edited\r\n")
+        before = everything(target)
+        with self.assertRaises(pu.PackError):
+            self.apply(pack, target, normalize_eol=True)
+        self.assertEqual(everything(target), before)
+        parsed = pu._read_delta_pack(pack, 1024)[1]
+        parsed.pop("old_index")
+        with mock.patch.object(pu, "_read_delta_pack", return_value=("AAAAAAAA", parsed, [])):
+            with self.assertRaises(pu.PackError) as ctx:
+                self.apply(pack, target, normalize_eol=True)
+        self.assertIn("re-make the pack", str(ctx.exception))
+
+    def test_mismatch_names_extra_and_missing_folders(self):
+        _old, _new, target, pack, _ = self.prepare()
+        (target / "brand_new_dir").mkdir()
+        message = self.mismatch_message(pack, target)
+        self.assertIn("Folder not in the pack's old folder", message)
+        self.assertIn("'brand_new_dir'", message)
+
+    def test_users_real_case_crlf_files_plus_an_extra_empty_folder_needs_both_flags(self):
+        old, new, _target, pack, _ = self.prepare()
+        target = self.crlf_copy_of_old(old)
+        (target / "pack-unpack-v2").mkdir()
+        with self.assertRaises(pu.PackError) as ctx:
+            self.apply(pack, target, normalize_eol=True)
+        self.assertIn("'pack-unpack-v2'", str(ctx.exception))
+        self.assertIn("--ignore-empty-dirs", str(ctx.exception))
+        with self.assertRaises(pu.PackError) as ctx:
+            self.apply(pack, target, ignore_empty_dirs=True)
+        self.assertIn("--normalize-eol", str(ctx.exception))
+        self.assertTrue((target / "pack-unpack-v2").is_dir())
+        self.apply(pack, target, normalize_eol=True, ignore_empty_dirs=True)
+        self.assertEqual(managed(target), managed(new))
+        self.assertFalse((target / "pack-unpack-v2").exists())
+
+    def test_ignore_empty_dirs_alone_creates_missing_and_drops_extra_empty_folders(self):
+        old, new, _target, pack, _ = self.prepare()
+        target = self.tmp / "copy2"
+        shutil.copytree(old, target, symlinks=True)
+        (target / "emptyold").rmdir()
+        (target / "stray").mkdir()
+        with self.assertRaises(pu.PackError):
+            self.apply(pack, target)
+        self.apply(pack, target, ignore_empty_dirs=True)
+        self.assertEqual(managed(target), managed(new))
+
+    def test_ignore_empty_dirs_still_refuses_an_extra_folder_with_a_file(self):
+        old, _new, _target, pack, _ = self.prepare()
+        target = self.tmp / "copy3"
+        shutil.copytree(old, target, symlinks=True)
+        (target / "stray").mkdir()
+        (target / "stray" / "f.txt").write_bytes(b"x\n")
+        before = everything(target)
+        with self.assertRaises(pu.PackError):
+            self.apply(pack, target, ignore_empty_dirs=True, normalize_eol=True)
+        self.assertEqual(everything(target), before)
+
+    def test_reverse_direction_pack_has_crlf_and_base_has_lf(self):
+        old, new, _target, pack_lf, _ = self.prepare()
+        crlf_old, crlf_new = self.tmp / "c_old", self.tmp / "c_new"
+        for src, dst in ((old, crlf_old), (new, crlf_new)):
+            shutil.copytree(src, dst, symlinks=True)
+            for item in pu.scan_tree(dst).files:
+                data = item.full.read_bytes()
+                if b"\0" not in data:
+                    item.full.write_bytes(data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        out = self.tmp / "cdp"
+        out.mkdir()
+        pack = pu.pack_delta(crlf_old, crlf_new, out, dict_mb=1).parts[0]
+        target = self.tmp / "lf_base"
+        shutil.copytree(old, target, symlinks=True)
+        with self.assertRaises(pu.PackError) as ctx:
+            self.apply(pack, target)
+        self.assertIn("LF here, CRLF in the pack", str(ctx.exception))
+        self.apply(pack, target, normalize_eol=True, ignore_empty_dirs=True)
+        self.assertEqual(managed(target), managed(crlf_new))
+
+    def test_windows_branch_pack_made_without_modes_applies_with_both_flags(self):
+        old, new, _target, _pack, _ = self.prepare()
+        with mock.patch.object(pu, "_has_real_modes", return_value=False):
+            out = self.tmp / "dpw"
+            out.mkdir()
+            pack = pu.pack_delta(old, new, out, dict_mb=1).parts[0]
+        target = self.crlf_copy_of_old(old)
+        (target / "stray").mkdir()
+        with mock.patch.object(pu, "_has_real_modes", return_value=False):
+            self.apply(pack, target, normalize_eol=True, ignore_empty_dirs=True)
+        self.assertEqual({k: v[0] for k, v in managed(target)[0].items()},
+                         {k: v[0] for k, v in managed(new)[0].items()})
+
+    def test_hints_only_appear_when_the_flag_would_help(self):
+        old, _new, _target, pack, _ = self.prepare()
+        target = self.crlf_copy_of_old(old)
+        (target / "stray").mkdir()
+        message = self.mismatch_message(pack, target)
+        self.assertIn("Hint: add --normalize-eol", message)
+        self.assertIn("Hint: add --ignore-empty-dirs", message)
+        with self.assertRaises(pu.PackError) as ctx:
+            self.apply(pack, target, verify_only=True, normalize_eol=True)
+        self.assertNotIn("Hint: add --normalize-eol", str(ctx.exception))
+        self.assertIn("Hint: add --ignore-empty-dirs", str(ctx.exception))
+        (target / "stray" / "f.txt").write_bytes(b"x\n")
+        with self.assertRaises(pu.PackError) as ctx:
+            self.apply(pack, target, verify_only=True, normalize_eol=True)
+        self.assertNotIn("Hint: add --ignore-empty-dirs", str(ctx.exception))
+
+    def test_pack_without_file_list_still_accepts_empty_folder_difference_with_both_flags(self):
+        old, new, _target, pack, _ = self.prepare()
+        target = self.tmp / "nolist"
+        shutil.copytree(old, target, symlinks=True)
+        (target / "stray").mkdir()
+        parsed = pu._read_delta_pack(pack, 1024)
+        parsed[1].pop("old_index")
+        with mock.patch.object(pu, "_read_delta_pack", return_value=parsed):
+            self.apply(pack, target, normalize_eol=True, ignore_empty_dirs=True)
+        self.assertEqual(managed(target), managed(new))
+
+    def test_files_over_the_size_cap_are_not_converted_and_say_so(self):
+        old, _new, _target, pack, _ = self.prepare()
+        target = self.crlf_copy_of_old(old)
+        with mock.patch.object(pu, "DELTA_MAX_FILE_BYTES", 40):
+            with self.assertRaises(pu.PackError) as ctx:
+                self.apply(pack, target, verify_only=True, normalize_eol=True)
+        self.assertIn("are not checked for line endings", str(ctx.exception))
+
+    def test_command_line_flags_reach_apply(self):
+        old, new, _target, pack, _ = self.prepare()
+        target = self.crlf_copy_of_old(old)
+        (target / "stray").mkdir()
+        quiet = io.StringIO()
+        with contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
+            self.assertEqual(pu.main([str(pack), "--base", str(target), "--yes"]), 1)
+            self.assertEqual(pu.main([str(pack), "--base", str(target), "--yes", "--normalize-eol"]), 1)
+            self.assertEqual(pu.main([str(pack), "--base", str(target), "--yes", "--ignore-empty-dirs"]), 1)
+            self.assertEqual(pu.main([str(pack), "--base", str(target), "--yes", "--normalize-eol",
+                                      "--ignore-empty-dirs"]), 0)
+        self.assertEqual(managed(target), managed(new))
 
     def test_swapped_arguments_do_not_apply_to_the_wrong_folder(self):
         old, new, target, _, _ = self.prepare()

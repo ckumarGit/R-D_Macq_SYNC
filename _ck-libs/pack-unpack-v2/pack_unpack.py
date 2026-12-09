@@ -1,26 +1,73 @@
 #!/usr/bin/env python3
 """Pack a folder into copy-paste-safe text parts, or pack only the difference between two folders.
 
-Mode A - full pack (one folder):
-    python3 pack_unpack.py /path/to/folder
-    -> folder.pack                       when everything fits in one part
-    -> folder.pack-1, folder.pack-2 ..   when it does not (every part is under 200,000 bytes)
-    Unpack:  python3 pack_unpack.py folder.pack-1      (all parts in one folder) -> ./folder/
+Two modes. Each has a PACK step (make text parts) and an UNPACK step (rebuild the folder from them).
 
-Mode C - delta pack (old folder -> new folder):
-    python3 pack_unpack.py /path/to/old /path/to/new
-    -> new.dpack / new.dpack-1, new.dpack-2 ..   holding only what differs
-    Apply:   python3 pack_unpack.py new.dpack-1 --base /path/to/old
-    The old folder is verified against a fingerprint first; then the new tree is built in a temporary
-    folder next to it and swapped in, so the old folder ends up exactly equal to the new one.
-    Use --out DIR instead to build the new folder elsewhere and leave the old one untouched.
+==========================================================================================
+Mode A - full pack of one folder
+==========================================================================================
 
-Text is zlib/LZMA compressed and written as base32 text (only A-Z and 2-7, tolerant of case changes,
-wrapping, CRLF, BOMs and UTF-16 saves) or, with --encoding base64, as case-sensitive base64.
-Every part, the whole pack and the unpacked tree carry sha256 checks; nothing is written to the
-destination unless every check passes. Format 1 packs written by the original pack-unpack still unpack.
-Needs only the Python 3.8+ standard library (the lzma module must be available).
+PACK - turn one folder into text parts
+    Syntax:   python3 pack_unpack.py <folder>
+    Example:  python3 pack_unpack.py /cmd/git-cmd
+    Result:   ./git-cmd.pack            when everything fits in one part
+              ./git-cmd.pack-1, .pack-2 ..   when it does not (every part is under 200,000 bytes)
+
+UNPACK - recreate the folder from the parts
+    Syntax:   python3 pack_unpack.py <any one part>
+    Example:  python3 pack_unpack.py git-cmd.pack-1
+    Result:   ./git-cmd/  (all parts must sit in the same folder as the part you name)
+
+==========================================================================================
+Mode B - delta pack (only what differs between an old folder and a new folder)
+==========================================================================================
+
+PACK - compare old and new, keep only the difference
+    Syntax:   python3 pack_unpack.py <old folder> <new folder>
+    Example:  python3 pack_unpack.py /projects/app-old /workspace/app-new
+    Result:   ./app-new.dpack            when everything fits in one part
+              ./app-new.dpack-1, .dpack-2 ..   when it does not
+    Argument order matters: old first, new second.
+
+UNPACK (apply) - turn your old folder into the new one
+    Syntax:   python3 pack_unpack.py <any one part> --base <old folder> [options]
+    Example:  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old
+    Result:   the old folder now holds exactly what the new folder held when the pack was made.
+              If the old folder is not the one the pack was made from, the error names the differing
+              files and nothing is changed.
+
+    Options (add after --base):
+      --verify-only   only check that the old folder matches the pack; nothing is changed
+          Example:  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old --verify-only
+      --out DIR       build the new folder under DIR and leave the old folder untouched
+          Example:  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old --out /tmp
+      --normalize-eol accept an old folder whose files differ only by line endings, in either direction
+                      (a Windows git checkout has CRLF, the pack may have LF, or the reverse); the new folder
+                      gets exactly the line endings that were packed
+          Example:  python3 pack_unpack.py app-new.dpack-1 --base C:\\work\\app-old --normalize-eol
+      --ignore-empty-dirs accept an old folder whose folders with no file in them differ from the pack
+                      (git does not keep empty folders); the new folder gets the packed folders
+          Example:  python3 pack_unpack.py app-new.dpack-1 --base C:\\work\\app-old --ignore-empty-dirs
+          Both flags together:  ... --base C:\\work\\app-old --normalize-eol --ignore-empty-dirs
+      --yes           do not ask before replacing the old folder
+          Example:  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old --yes
+      --keep-backup   keep the previous folder next to the new one after the replace
+          Example:  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old --keep-backup
+
+      --Example: python pack_unpack.py _ck-libs.dpack --base C:\...\_ck-libs --normalize-eol --ignore-empty-dirs --verify-only
+==========================================================================================
+Good to know (both modes)
+==========================================================================================
+
+- Output is plain text that survives copy and paste, chat and mail. Pack for fewer parts with
+  --encoding base64 (case-sensitive; the default base32 tolerates case changes).
+      Example:  python3 pack_unpack.py /cmd/git-cmd --encoding base64
+- Nothing is written to the destination unless every check passes.
+- Packs written by the original pack-unpack (format 1) still unpack.
+- Needs only the Python 3.8+ standard library (the lzma module must be available).
 """
+
+# Commands used: none. The script runs no external commands (Python standard library only).
 
 from __future__ import annotations
 
@@ -68,6 +115,8 @@ CHUNK = 1 << 20
 DELTA_MAX_FILE_BYTES = 8 * 1024 * 1024
 DELTA_MAX_LINES = 200_000
 MIN_PYTHON = (3, 8)
+INDEX_HASH_CHARS = 8  # per-file tag in the delta header: names mismatching files and finds line-ending-only ones
+DIAG_LIST_LIMIT = 20
 
 BASE32_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
 BASE64_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
@@ -243,6 +292,14 @@ def _name_warnings(scan) -> list:
             warnings.append(f"{rel}: {problem}; cannot be unpacked on Windows")
     for collision in _case_collisions(scan.dirs + [item.rel for item in scan.files]):
         warnings.append(f"names differ only in case ({collision}); cannot be unpacked on Windows or macOS")
+    return warnings
+
+
+def _pack_name_warnings(old_scan, new_scan) -> list:
+    """Name warnings for a delta pack: the new folder, plus the old folder (a Windows apply must read it)."""
+    warnings = _name_warnings(new_scan)
+    seen = set(warnings)
+    warnings.extend(f"old folder: {text}" for text in _name_warnings(old_scan) if text not in seen)
     return warnings
 
 
@@ -871,6 +928,7 @@ def pack_delta(old_dir: Path, new_dir: Path, out_dir: Path, encoding: str = "bas
         "new_bytes": _total_size(new_recs),
         "old_dirs": dir_hashes(old_scan.dirs, old_recs),
         "old_dirs_nm": dir_hashes(old_scan.dirs, old_recs, False),
+        "old_index": {rec[0]: [rec[1], rec[2], rec[3][:INDEX_HASH_CHARS]] for rec in old_recs},
         "mk": sorted(new_dirs_set - old_dirs_set),
         "rm": sorted(old_dirs_set - new_dirs_set),
         "ops": ops,
@@ -891,7 +949,7 @@ def pack_delta(old_dir: Path, new_dir: Path, out_dir: Path, encoding: str = "bas
         parts=parts, file_count=len(new_recs), dir_count=len(new_scan.dirs), total_bytes=_total_size(new_recs),
         excluded=[f"old/{u.rel} ({u.kind})" for u in old_scan.unmanaged]
         + [f"new/{u.rel} ({u.kind})" for u in new_scan.unmanaged],
-        skipped=[], warnings=_name_warnings(new_scan), stats=stats,
+        skipped=[], warnings=_pack_name_warnings(old_scan, new_scan), stats=stats,
     )
 
 
@@ -1313,25 +1371,176 @@ def _tree_matches(dirs: list, records: list, header: dict, side: str) -> bool:
     return actual == header[key] and len(records) == header[side + "_files"]
 
 
-def _verify_old(base: Path, header: dict) -> tuple:
+def _eol_flavour(data: bytes, tag: str):
+    """'lf' when the data matches the stored tag once every CRLF is an LF, 'crlf' when it matches once every LF is
+    a CRLF, else None (git autocrlf on Windows, editors, and the reverse direction)."""
+    plain = data.replace(b"\r\n", b"\n")
+    if hashlib.sha256(plain).hexdigest()[:len(tag)] == tag:
+        return "lf"
+    if hashlib.sha256(plain.replace(b"\n", b"\r\n")).hexdigest()[:len(tag)] == tag:
+        return "crlf"
+    return None
+
+
+def _eol_only_difference(path: Path, expected_tag: str):
+    """_eol_flavour of a file on disk; None when it is too large, unreadable or differs in more than line ends."""
+    try:
+        if path.stat().st_size > DELTA_MAX_FILE_BYTES:
+            return None
+        return _eol_flavour(path.read_bytes(), expected_tag)
+    except OSError:
+        return None
+
+
+def _apply_flavour(data: bytes, flavour: str) -> bytes:
+    plain = data.replace(b"\r\n", b"\n")
+    return plain if flavour == "lf" else plain.replace(b"\n", b"\r\n")
+
+
+def _file_differences(scan: TreeScan, records: list, header: dict, with_mode: bool) -> list:
+    """Name the files that differ from the old folder the pack was made from (empty when the pack has no index).
+
+    Each line is one short sentence: missing, extra, content changed (CRLF-only is called out), or mode changed.
+    """
+    index = header.get("old_index")
+    if not isinstance(index, dict):
+        return []
+    real_path = {item.rel: item.full for item in scan.files}
+    mine = {rec[0]: rec for rec in records}
+    lines: list = []
+    for rel in sorted(index):
+        entry = index[rel]
+        if not (isinstance(rel, str) and isinstance(entry, list) and len(entry) == 3
+                and isinstance(entry[0], int) and isinstance(entry[1], int)
+                and isinstance(entry[2], str) and entry[2]):
+            continue
+        rec = mine.get(rel)
+        if rec is None:
+            lines.append(f"missing in this folder: {_ascii(repr(rel))}")
+            continue
+        mode, size, tag = entry
+        if rec[3][:len(tag)] != tag:
+            flavour = _eol_only_difference(real_path[rel], tag)
+            if flavour == "lf":
+                lines.append(f"line endings differ only (CRLF here, LF in the pack's old folder): {_ascii(repr(rel))}")
+            elif flavour == "crlf":
+                lines.append(f"line endings differ only (LF here, CRLF in the pack's old folder): {_ascii(repr(rel))}")
+            else:
+                limit = (f"; files over {DELTA_MAX_FILE_BYTES >> 20} MiB are not checked for line endings"
+                         if rec[2] > DELTA_MAX_FILE_BYTES else "")
+                lines.append(f"content differs (size {rec[2]}, pack's old folder {size}{limit}): "
+                             f"{_ascii(repr(rel))}")
+        elif with_mode and rec[1] != mode:
+            lines.append(f"permissions differ ({rec[1]:o} here, {mode:o} in the pack's old folder): {_ascii(repr(rel))}")
+    lines.extend(f"extra in this folder: {_ascii(repr(rel))}" for rel in sorted(set(mine) - set(index)))
+    return lines
+
+
+def _eol_normalised_records(scan: TreeScan, records: list, header: dict) -> tuple:
+    """Re-hash the files that differ from the pack's old folder only by line endings, as the pack's old had them.
+
+    Returns (records, flavours) where flavours maps a file to 'lf' (CRLF here, LF in the pack) or 'crlf' (the
+    reverse). Only a file whose stored tag matches after the conversion is changed; every other file keeps its real
+    hash, so a file with the same line endings on both sides is never touched.
+    """
+    index = header.get("old_index")
+    if not isinstance(index, dict):
+        return records, {}
+    real_path = {item.rel: item.full for item in scan.files}
+    fixed: list = []
+    flavours: dict = {}
+    for rec in records:
+        entry = index.get(rec[0])
+        if (isinstance(entry, list) and len(entry) == 3 and isinstance(entry[2], str) and entry[2]
+                and rec[3][:len(entry[2])] != entry[2] and rec[2] <= DELTA_MAX_FILE_BYTES):
+            data = _read_bytes(real_path[rec[0]])
+            flavour = _eol_flavour(data, entry[2])
+            if flavour:
+                converted = _apply_flavour(data, flavour)
+                fixed.append((rec[0], rec[1], len(converted), hashlib.sha256(converted).hexdigest()))
+                flavours[rec[0]] = flavour
+                continue
+        fixed.append(rec)
+    return fixed, flavours
+
+
+def _read_bytes(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError as err:
+        raise PackError(f"Cannot read {path}: {err.strerror}") from None
+
+
+def _verify_old(base: Path, header: dict, normalize_eol: bool = False, ignore_empty_dirs: bool = False) -> tuple:
+    """Check ``base`` against the pack; returns (scan, records, flavours, notes).
+
+    Strict by default. With ``normalize_eol`` files that differ only by line endings are accepted (``flavours``
+    says which way); with ``ignore_empty_dirs`` folders that hold no managed file may differ. In both cases the
+    full old fingerprint is still checked, on the hashes of the files as the pack's old folder had them.
+    """
     scan = scan_tree(base)
     records = hash_scan(scan)
     if _tree_matches(scan.dirs, records, header, "old"):
-        return scan, records
+        return scan, records, {}, []
+    if normalize_eol or ignore_empty_dirs:
+        fixed, flavours = _eol_normalised_records(scan, records, header) if normalize_eol else (records, {})
+        dirs, notes = scan.dirs, []
+        if ignore_empty_dirs:
+            pack_dirs = sorted(set(header[_hash_key(header, "old_dirs")[0]]) - {""})
+            extra, missing = sorted(set(scan.dirs) - set(pack_dirs)), sorted(set(pack_dirs) - set(scan.dirs))
+            if extra:
+                notes.append(f"{len(extra)} folder(s) with no managed file are not in the pack and are dropped: "
+                             + ", ".join(_ascii(repr(name)) for name in extra[:5]))
+            if missing:
+                notes.append(f"{len(missing)} empty folder(s) from the pack are created: "
+                             + ", ".join(_ascii(repr(name)) for name in missing[:5]))
+            dirs = pack_dirs
+        if (flavours or dirs is not scan.dirs) and _tree_matches(dirs, fixed, header, "old"):
+            if flavours:
+                notes.insert(0, f"{len(flavours)} file(s) differ from the pack's old folder only by line endings; "
+                                f"they are read as the pack had them and the new folder gets the packed endings.")
+            return TreeScan(dirs, scan.files, scan.unmanaged), fixed, flavours, notes
     dirs_key, with_mode = _hash_key(header, "old_dirs")
     mine = dir_hashes(scan.dirs, records, with_mode)
     expected = header[dirs_key]
     differing = sorted(key for key in set(mine) | set(expected) if mine.get(key) != expected.get(key))
-    shown = ", ".join(repr(key or ".") for key in differing[:20])
-    more = f" (and {len(differing) - 20} more)" if len(differing) > 20 else ""
+    shown = ", ".join(repr(key or ".") for key in differing[:DIAG_LIST_LIMIT])
+    more = f" (and {len(differing) - DIAG_LIST_LIMIT} more)" if len(differing) > DIAG_LIST_LIMIT else ""
+    files = _file_differences(scan, records, header, with_mode)
+    file_text = ""
+    if files:
+        file_text = "\nDiffering files:\n  " + "\n  ".join(files[:DIAG_LIST_LIMIT])
+        if len(files) > DIAG_LIST_LIMIT:
+            file_text += f"\n  ... and {len(files) - DIAG_LIST_LIMIT} more"
+    elif not isinstance(header.get("old_index"), dict):
+        file_text = "\nThis pack has no file list, so single files cannot be named"
+        file_text += (" and --normalize-eol cannot work; re-make the pack to get one." if normalize_eol
+                      else "; re-make the pack to get one.")
+    pack_dirs = set(expected) - {""}
+    here_dirs = set(scan.dirs)
+    for label, names in (("Folder not in the pack's old folder", sorted(here_dirs - pack_dirs)),
+                         ("Folder missing here", sorted(pack_dirs - here_dirs))):
+        if names:
+            file_text += f"\n{label} (empty folders are part of the fingerprint): " + ", ".join(
+                _ascii(repr(name)) for name in names[:DIAG_LIST_LIMIT])
+    if not normalize_eol and any("line endings differ only" in line for line in files):
+        file_text += "\nHint: add --normalize-eol to accept files that differ only by line endings."
+    only_folders = not any(line.startswith(("missing in this folder", "extra in this folder")) for line in files)
+    if (not ignore_empty_dirs and only_folders
+            and any(line.startswith("Folder ") for line in file_text.split("\n"))):
+        file_text += "\nHint: add --ignore-empty-dirs to accept folders that hold no managed file."
     raise PackError(
         f"{base} does not match the old folder this delta pack was made from "
         f"({header['old_name']}); nothing was changed.\n"
-        f"Differing or missing folders: {shown or 'none found at folder level (check file modes/names)'}{more}")
+        f"Differing or missing folders: {shown or 'none found at folder level'}{more}{file_text}")
 
 
-def _build_new_tree(temp: Path, header: dict, data: list, base: Path, scan: TreeScan, records: list) -> None:
-    """Create the new tree inside ``temp`` from the verified old tree plus the pack."""
+def _build_new_tree(temp: Path, header: dict, data: list, base: Path, scan: TreeScan, records: list,
+                    eol_flavours: dict = None) -> None:
+    """Create the new tree inside ``temp`` from the verified old tree plus the pack.
+
+    Files in ``eol_flavours`` are read with the line endings the pack's old folder had ('lf' or 'crlf').
+    """
     old_dirs = set(scan.dirs)
     new_dirs = (old_dirs - set(header["rm"])) | set(header["mk"])
     if _case_insensitive_fs():
@@ -1348,6 +1557,18 @@ def _build_new_tree(temp: Path, header: dict, data: list, base: Path, scan: Tree
     by_short: dict = {}
     for rec in records:
         by_short.setdefault(rec[3][:32], rec[0])
+
+    flavours = eol_flavours or {}
+
+    def old_bytes_of(rel: str) -> bytes:
+        raw = _read_bytes(real_path[rel])
+        return _apply_flavour(raw, flavours[rel]) if rel in flavours else raw
+
+    def copy_old(rel: str, destination: Path) -> None:
+        if rel in flavours:
+            destination.write_bytes(old_bytes_of(rel))
+        else:
+            shutil.copyfile(real_path[rel], destination)
 
     deleted = {op[1] for op in header["ops"] if op[0] == "d"}
     touched = {op[1] for op in header["ops"] if op[0] != "d"}
@@ -1368,7 +1589,7 @@ def _build_new_tree(temp: Path, header: dict, data: list, base: Path, scan: Tree
         if rec[0] in deleted or rec[0] in touched:
             continue
         destination = temp.joinpath(*rec[0].split("/"))
-        shutil.copyfile(real_path[rec[0]], destination)
+        copy_old(rec[0], destination)
         if os.name != "nt":
             os.chmod(destination, rec[1] & 0o777)
     for op in header["ops"]:
@@ -1380,7 +1601,7 @@ def _build_new_tree(temp: Path, header: dict, data: list, base: Path, scan: Tree
             if rel not in by_path:
                 raise PackError(f"Pack changes the mode of {rel}, which the old folder does not have.")
             destination = temp.joinpath(*rel.split("/"))
-            shutil.copyfile(real_path[rel], destination)
+            copy_old(rel, destination)
             if os.name != "nt":
                 os.chmod(destination, _file_mode(pack_modes, op[2], by_path[rel][1]))
         elif kind == "w":
@@ -1389,12 +1610,11 @@ def _build_new_tree(temp: Path, header: dict, data: list, base: Path, scan: Tree
             source = by_short.get(op[5])
             if source is None:
                 raise PackError(f"Pack copies content for {rel} that the old folder does not have.")
-            place(rel, real_path[source].read_bytes(), op[2], op[4], by_path[source][1] & 0o777)
+            place(rel, old_bytes_of(source), op[2], op[4], by_path[source][1] & 0o777)
         elif kind == "p":
             if op[5] not in by_path:
                 raise PackError(f"Pack patches {op[5]}, which the old folder does not have.")
-            old_bytes = real_path[op[5]].read_bytes()
-            place(rel, apply_delta(old_bytes, data[op[6]]), op[2], op[4], by_path[op[5]][1] & 0o777)
+            place(rel, apply_delta(old_bytes_of(op[5]), data[op[6]]), op[2], op[4], by_path[op[5]][1] & 0o777)
         else:
             raise PackError(f"Pack has an unknown operation {kind!r}.")
 
@@ -1781,7 +2001,8 @@ def _commit_replace(base: Path, temp: Path, pack_id: str, header: dict, scan: Tr
 
 def apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool = False, keep_backup: bool = False,
                      discard_unmanaged: bool = False, verify_only: bool = False,
-                     max_unpacked_mb: int = DEFAULT_MAX_UNPACKED_MB, log=print) -> UnpackResult:
+                     max_unpacked_mb: int = DEFAULT_MAX_UNPACKED_MB, log=print,
+                     normalize_eol: bool = False, ignore_empty_dirs: bool = False) -> UnpackResult:
     """Verify ``base`` against a delta pack, build the new tree, and replace ``base`` (or build under ``out_dir``).
 
     Raises:
@@ -1794,8 +2015,11 @@ def apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool
     pack_id, header, data = _read_delta_pack(Path(pack_path), max_unpacked_mb)
     if base.is_symlink() or getattr(os.path, "isjunction", lambda _p: False)(base):
         raise PackError(f"{base} is a symlink; pass the real folder path.")
-    scan, records = _verify_old(base, header)
+    scan, records, eol_flavours, notes = _verify_old(base, header, normalize_eol, ignore_empty_dirs)
     log(f"Old folder {base} matches {header['old_name']} ({len(records)} files).")
+    if verify_only or out_dir is not None:
+        for note in notes:
+            log(note)
     if verify_only:
         return UnpackResult(base, len(records), len(scan.dirs), ["Verified only; nothing was changed."])
 
@@ -1813,7 +2037,7 @@ def apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool
             raise PackError(f"{target} already exists. Move or delete it first.")
         temp = Path(tempfile.mkdtemp(prefix=f".{header['new_name']}.unpacking-", dir=out_dir))
         try:
-            _build_new_tree(temp, header, data, base, scan, records)
+            _build_new_tree(temp, header, data, base, scan, records, eol_flavours)
             built = scan_tree(temp)
             built_records = hash_scan(built)
             if not _tree_matches(built.dirs, built_records, header, "new"):
@@ -1857,12 +2081,12 @@ def apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool
         previous = None
     os.mkdir(temp)
     try:
-        _build_new_tree(temp, header, data, base, scan, records)
+        _build_new_tree(temp, header, data, base, scan, records, eol_flavours)
         built = scan_tree(temp)
         built_records = hash_scan(built)
         if not _tree_matches(built.dirs, built_records, header, "new"):
             raise PackError("The rebuilt folder failed its final verification; the old folder was not touched.")
-        message = (f"{summary}\n  {len(carry)} unmanaged entr{'y' if len(carry) == 1 else 'ies'} "
+        message = (f"{summary}\n" + "".join(f"  {note}\n" for note in notes) + f"  {len(carry)} unmanaged entr{'y' if len(carry) == 1 else 'ies'} "
                    f"(such as .git) will be moved across, {len(dropped)} cache entr"
                    f"{'y' if len(dropped) == 1 else 'ies'} dropped.\n  {base} will be REPLACED by the new version.")
         log(message)
@@ -2034,6 +2258,12 @@ def main(argv=None) -> int:
     parser.add_argument("--keep-backup", action="store_true", help="keep the previous folder after a replace")
     parser.add_argument("--discard-unmanaged", action="store_true",
                         help="allow dropping VCS/symlink entries that sit in folders the new version deletes")
+    parser.add_argument("--normalize-eol", action="store_true",
+                        help="accept a --base whose files differ from the pack's old folder only by line endings "
+                             "(CRLF vs LF, either way); the new folder gets the packed endings")
+    parser.add_argument("--ignore-empty-dirs", action="store_true",
+                        help="accept a --base whose folders that hold no file differ from the pack's old folder "
+                             "(git does not keep empty folders); the new folder gets the packed folders")
     parser.add_argument("--verify-only", action="store_true", help="only check that --base matches the delta pack")
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):  # a redirected Windows stream may be cp1252; never crash on a name
@@ -2087,7 +2317,8 @@ def main(argv=None) -> int:
                 print(f"Note: {warning}")
         else:
             result = apply_delta_pack(paths["pack"], paths["base"], paths["out_dir"], args.yes, args.keep_backup,
-                                      args.discard_unmanaged, args.verify_only, args.max_unpacked_mb)
+                                      args.discard_unmanaged, args.verify_only, args.max_unpacked_mb,
+                                      normalize_eol=args.normalize_eol, ignore_empty_dirs=args.ignore_empty_dirs)
             print(f"Done: {result.target} ({result.file_count} file(s), {result.dir_count} folder(s)).")
             for warning in result.warnings:
                 print(f"Note: {warning}")

@@ -1,4 +1,4 @@
-> Design record (rev 11) agreed after independent review. The implementation follows it except where README.md "Known limits" says otherwise.
+> Design record (rev 12) agreed after independent review. Rev 12 adds the per-file `old_index`, the file-level mismatch report, `--normalize-eol` and `--ignore-empty-dirs` (section "Mode C unpack: file list and relaxed verification"). The top comment of pack_unpack.py names the delta mode "Mode B"; this record, README.md and the pack header (`MODE: C`) call it Mode C. The implementation follows it except where README.md "Known limits" says otherwise.
 
 # pack-unpack v2 design (agreed plan, implemented)
 
@@ -20,6 +20,7 @@ no __init__.py, no emojis in logs/comments).
 - `pack_unpack.py X.pack[-N]`                  -> unpack A into current dir (as v1)
 - `pack_unpack.py X.dpack[-N] --base <old>`    -> unpack C: replace old (confirm prompt; --yes skips)
   options: --out DIR (build new tree in DIR, leave old alone), --keep-backup, --discard-unmanaged, --verify-only,
+  --normalize-eol, --ignore-empty-dirs (rev 12, both off by default),
   --dict-mb N, --encoding base32|base64, --max-unpacked-mb N
 - Header records mode, FORMAT 2, old/new folder names (printed in prompt; guards against swapped args).
 - New filename regex for .dpack; v1 reader kept for FORMAT 1.
@@ -59,6 +60,10 @@ Stored hashes (keep size small - full sha256 per file would double the pack):
 - 16-byte truncated sha256 only for files referenced by delta/rename ops (old side)
 - tree root hash of NEW manifest (full sha256) over every file's (path,mode,size,full sha256) - verified after build
 - per-file full sha256 for added/modified NEW files (content correctness)
+- rev 12 `old_index`: for every OLD file [mode, size, first 8 hex chars of sha256] keyed by path. It exists only to name
+  differing files in the mismatch error and to find line-ending-only differences; it is never the proof of equality (the
+  full root hash is). Measured cost: +2,093 and +2,106 bytes on two copies of a 72-file tree (about 29 bytes per file). It also exposes
+  unchanged file names in the pack. Optional on read: older packs apply, with a directory-level error only.
 Delta (pure stdlib): split bytes on b"\n" keeping line ends (never splitlines); last unterminated segment distinct;
 difflib.SequenceMatcher(autojunk=False) over line lists; ops = copy(old_line_start,count) | literal bytes, varint
 encoded; whole-store if delta not smaller (raw size) or if file > 8 MB / > 200k lines / binary-looking (NUL) guard.
@@ -66,13 +71,32 @@ Everything into one solid lzma stream.
 Measurement gate: reviewer's prototype (difflib on 2,247 modified files + lzma) gave ~1.35 MB content ~11 parts
 BEFORE hashes; real count measured by the actual tool and reported before finishing.
 
+## Mode C unpack: file list and relaxed verification (rev 12)
+Default verification stays byte-exact. Two opt-in flags relax it; each still ends in the full old root hash, so the
+proof of equality is unchanged and a failure leaves OLD untouched.
+- `--normalize-eol`: for each OLD file whose 8-char tag does not match, convert its bytes (CRLF -> LF, or LF -> CRLF
+  after first folding CRLF to LF) and keep the conversion whose tag matches; re-hash the converted bytes in full and
+  check the old root hash on those records. The build then reads such files in the pack's flavour (kept, copied and
+  patched files), so the new tree equals the packed NEW tree byte for byte. A file with identical endings on both
+  sides, a packed copy with mixed endings, a changed lone CR or size over 8 MiB is never converted; a mixed file
+  in OLD is converted when the packed copy has a single ending. Needs `old_index`; without it nothing is
+  converted and the normal error is raised.
+- `--ignore-empty-dirs`: replace the scanned folder list by the pack's own old folder list (`old_dirs` keys) before
+  the root-hash check. Extra folders in OLD that hold no managed file are dropped (they stay in the backup, which is deleted unless --keep-backup), missing
+  empty folders are created. A folder with a managed file changes the file set and fails the root hash.
+Notes about conversions and dropped or created folders go into the confirmation message (or are logged at once for
+`--verify-only` and `--out`), once.
+
 ## Mode C unpack = replace old with new
 0. Preflight (below). Read all parts into memory. Resolve --base real path (symlink base: refuse or use resolved path
    explicitly stated). Refuse if base is a mount point, is/contains cwd, or parent not writable. Test that a rename of
    base within its parent works (same-device check only; the real rename in commit step b is the actual probe and
    aborts cleanly if it fails). Suggest --out DIR on failure. No in-place-sync fallback.
-1. Verify OLD against the stored tree root hash. Mismatch -> abort, report differing directories (Merkle) and
-   missing/extra files known to the delta; touch nothing. Record a stat snapshot (size, mtime_ns) of all managed files
+1. Verify OLD against the stored tree root hash. Mismatch -> abort, report differing directories (Merkle), then (rev 12)
+   up to 20 differing files from `old_index` (missing, extra, content, permissions when modes are real, line endings
+   only in either direction), then folders present on one side only, then a hint for `--normalize-eol` /
+   `--ignore-empty-dirs` (the first when a line-endings-only file is listed and the flag is off; the second when the flag
+   is off, no file is missing/extra and a folder is listed, even if a content difference makes it insufficient); touch nothing. Record a stat snapshot (size, mtime_ns) of all managed files
    and a directory listing.
 2. Build NEW in temp dir NEXT TO base, same filesystem: `.<base>.pack-new-<packid>`. Unchanged files are read from
    OLD (verified in step 1).
@@ -148,7 +172,7 @@ BEFORE hashes; real count measured by the actual tool and reported before finish
    Windows (rev 11): Mode C replace is allowed. Windows reports synthetic modes, so the pack also stores mode-free
    fingerprints (old_root_nm, new_root_nm, old_dirs_nm; marker carries new_root_nm) and Windows verifies with those;
    modes are not applied there. Headers also carry `modes` (false when packed on Windows): such packs verify mode-free everywhere and apply default modes. Packs without the _nm keys are refused on Windows. Tested only with the nt branches forced
-   on Linux, not on real Windows. geteuid/signal/chmod/dir-fsync calls are guarded.
+   on Linux, not on real Windows (apart from an unrecorded tester report, see README Known limits). geteuid/signal/chmod/dir-fsync calls are guarded.
 6. When euid==0: chown of the new tree to the owner of the old root and root-dir mode copy are done on the TEMP tree
    before the swap (see 5c), with a warning. Warn that processes with cwd inside old go stale.
 Confirmation prompt shows old/new folder names, counts (added/modified/deleted/renamed/chmod), unmanaged entries
@@ -164,11 +188,12 @@ macOS brew install xz, conda install xz. Untested on 3.8/other OS (only 3.12 her
 ## Tests
 Round trips A and C (empty files, unicode names, no trailing newline, CRLF files, NUL/binary file, byte equality);
 chmod-only change; empty-dir add/remove; rename; corrupt/missing/out-of-order part; CRLF-saved part; wrong base
-(error lists differing dirs); swapped old/new args; .git dir and .git file carried over by move; unmanaged in deleted
+(error lists differing dirs, then files and folders by name; hints only when useful); swapped old/new args; .git dir and .git file carried over by move; unmanaged in deleted
 dir (abort / --discard-unmanaged); collision; edit-during-run abort; crash simulation between renames and recovery;
 base is cwd/mount-like refusal; part files inside tree; base32 case-mangled part; base64 mode; v1 pack still
 unpacks; preflight reports multiple missing items at once (simulated); 200,000-byte cap under CRLF for every part;
-memory sanity on synthetic input. Real run on /projects/everest-helm-apps -> /workspace/cgmde.everest-helm-apps
+memory sanity on synthetic input. Rev 12 tests: file-level mismatch kinds, truncation, hostile `old_index`, both flags alone and together (in place,
+--out, --verify-only, CLI, forced Windows branch, no-index pack, size cap, reverse direction). Real run on /projects/everest-helm-apps -> /workspace/cgmde.everest-helm-apps
 into COPIES (never modify the real trees): replace works and the result equals new byte-for-byte; part counts reported.
 
 ## Order of work
