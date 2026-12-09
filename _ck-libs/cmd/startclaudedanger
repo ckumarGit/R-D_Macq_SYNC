@@ -1,5 +1,0 @@
-# Start Claude Code with all permission prompts skipped.
-# Commands used:
-#   claude --dangerously-skip-permissions   # no approval prompts for tools
-
-claude --dangerously-skip-permissions

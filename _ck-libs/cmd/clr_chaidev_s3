@@ -1,5 +1,0 @@
-# Delete everything under the chai_dev S3 prefix.
-# Commands used:
-#   aws s3 rm <chai_dev-prefix> --recursive   # delete all objects under the prefix
-
-aws s3 rm s3://quasar-datalake-evns-s3-2-1213bbfd7024/FIT/chai_dev/ --recursive

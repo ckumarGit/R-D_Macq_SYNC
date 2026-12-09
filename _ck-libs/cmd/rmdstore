@@ -1,6 +1,0 @@
-# Delete every .DS_Store file on the machine.
-# Commands used:
-#   find / -name .DS_Store -type f -delete   # delete macOS Finder files
-#   grep -v "Permission denied"              # hide unreadable-folder noise
-
-find / -name .DS_Store -type f -delete 2>&1 | grep -v "Permission denied"
