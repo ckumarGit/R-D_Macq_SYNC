@@ -1,0 +1,25 @@
+Summary:
+Regression Results Not Inserted Due to DB Trigger Error – Dashboards Affected for 100% of Regression Workflows
+
+Description:
+During the UpdateRegressionResults stage, an error occurs when inserting into the meta.testset_regression_result_audit table due to a mismatch between the number of columns and values in the trigger function (cdc_update_testset_regression_result_function). The error message is:
+ 
+psycopg2.errors.SyntaxError: INSERT has more expressions than target columns
+LINE 2: (NEW.*, NOW() AT TIME ZONE 'utc', NULL, CURRENT_USER, TRUE)
+ 
+As a result, regression results are not being recorded, which directly impacts the dashboards relying on this data. This issue affects 100% of regression workflows, causing dashboards to display incomplete or missing results.
+
+Impact:
+
+All regression workflow dashboards are currently affected.
+No new regression results are being inserted.
+Suggested Fix:
+
+The issue could be caused by a new column "created_at" being added to the testset_regression_result table, but not to the testset_regression_result_audit table. This schema mismatch causes the trigger function to fail when inserting audit records, preventing regression results from being updated.
+
+Immediate Solution:
+Add the "created_at" column to the testset_regression_result_audit table to synchronize its schema with testset_regression_result. This will resolve the current error and allow regression results to be updated.
+
+Long-term Solution:
+Update the trigger function to explicitly specify the column list in the INSERT statement for the audit table. This will prevent similar issues in the future if the table schema changes again.
+

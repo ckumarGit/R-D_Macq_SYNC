@@ -1,0 +1,19 @@
+cluster_context:
+    alb_CertificateArn: arn:aws:iam::842602630922:server-certificate/quasar-dataeks/evn/71/syd/alb/quasar-dataeks-evn-71-syd-alb
+    alb_Subnets: subnet-0063d4c690f455629,subnet-07bc2935fdfd8a9f3,subnet-0d91fc8356097fe80
+    alb_SecurityGroups: sg-049efb81a0c8fe69f,sg-04ee31a4f69b015b1
+    applicationKey: quasar-dataeks
+    applicationName: dataeks
+    applicationService: quasar
+    pipelineBuildNumber: 71
+    pipelineBranch: evn
+    environment: non
+    environmentRegion: syd
+    pipelineServicePrivateHostedZoneName: quasar.non.s1.macquarie.com
+    pipelineDeployAWSRegion: ap-southeast-2
+    pipelineDeployAWSAccount: 842602630922
+    pipelineDeploySharedAWSAccount: 031101736311
+    networkDomainName: non.c1.macquarie.com
+    http_proxy: http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128
+    no_proxy: .,169.254.169.254,localhost,127.0.0.1,s1.macquarie.com,.c2.macquarie.com,.c4.macquarie.com,.c1.macquarie.com,.genplatform.net,.macbank,.internal.macquarie.com,.sc1.macquarie.com,C65071F61EC32412A1AADA4C0070730F.gr7.ap-southeast-2.eks.amazonaws.com
+    myEcrRepo: 842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr

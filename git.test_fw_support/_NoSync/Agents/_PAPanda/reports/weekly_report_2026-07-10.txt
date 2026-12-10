@@ -1,0 +1,24 @@
+DF Squad Weekly Report - Week Ending July 10, 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  HLBA
+  - Failures analysed and root cause confirmed as dependency on housekeeping process
+
+  DFone
+  - Inter-compatible release of tc-generator and tc-uploader published for internal testing
+  - Enhanced features deliver improved test case quality and coverage, with output ready for direct upload to Jira
+  - Regression roadmap defined to position regression capability as a product offering for the Dev team
+
+  ---
+  Additional / Side tasks:
+  - Fixes applied locally to testset-runner-ingest-data-events-wftmpl.yml for immediate testing; PR yet to be raised
+
+  ---
+  Week summary: HLBA failures traced to a confirmed root cause, while DFone reached a significant milestone with an inter-compatible tc-generator/tc-uploader release and a regression roadmap scoped for Dev team adoption.
+
+  Regards,

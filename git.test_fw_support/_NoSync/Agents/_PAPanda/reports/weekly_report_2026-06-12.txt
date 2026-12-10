@@ -1,0 +1,25 @@
+DFA Squad Weekly Report - Week Ending June 12, 2026
+
+Automation Highlights
+
+RLS (MTS Access Enhancement)
+• RLS fix completed and testing resumed on the latest image version 0.67
+
+Offline Deployment
+• Offline Argo workflow validated on image 0.66, uplifted to 0.67, and deployed to helm-apps
+• Offline Power Automate flow tickets deferred to backlog to prioritise HLBA delivery
+
+HLBA
+• Debugging in progress on expanded failure scope — 7 steps currently failing; investigation and fixes are ongoing
+
+---
+
+Additional / Side tasks:
+
+• Snapshot regression failure caused by image uplift was diagnosed and resolved; regression suite resumed
+• PR blocker affecting E2E code was fixed and deployed
+• RLS results incorporated into regression statistics tracking from June onwards
+
+---
+
+Week advanced offline deployment to the latest image baseline and resumed RLS regression, while HLBA debugging remains the active focus with scope expanded to 7 failing steps under investigation.

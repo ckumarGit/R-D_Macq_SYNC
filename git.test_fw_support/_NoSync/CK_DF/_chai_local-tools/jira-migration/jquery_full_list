@@ -1,0 +1,68 @@
+Test plan –
+project = CGMDE AND type = "Test Plan" AND id in (CGMDE-57909,CGMDE-53491,CGMDE-50767,CGMDE-49630,CGMDE-47732,CGMDE-45725,CGMDE-43807,CGMDE-40872,CGMDE-40561,CGMDE-40025,CGMDE-35979,CGMDE-34473,CGMDE-33967,CGMDE-33949,CGMDE-33338,CGMDE-24979,CGMDE-24881,CGMDE-21296,CGMDE-20810,CGMDE-20547)
+
+Test set –
+Project = "CGMDE" AND issuetype = "Test set" and reporter in (prathnak, abais, nchattop,sshashid,ssing47,sgirada,tmore,prai2,ngupta43,nlin5,vselvar)
+
+Defects –
+project = "CGM Data Engineering" AND issuetype = Defect and "Epic Link" IN (CGMDE-10405, CGMDE-20824, CGMDE-40984) and resolution="Unresolved" and reporter in (prathnak, abais, nchattop,sshashid,ssing47,sgirada,tmore,prai2,ngupta43,nlin5)
+
+Test execution –
+project = "CGM Data Engineering" AND (issue in testPlanTestExecutions("CGMDE-57909") or issue in testPlanTestExecutions("CGMDE-53491") or issue in 
+testPlanTestExecutions("CGMDE-50767") or issue in testPlanTestExecutions("CGMDE-49630") or issue in testPlanTestExecutions("CGMDE-47732") or issue in
+testPlanTestExecutions("CGMDE-45725") or issue in testPlanTestExecutions("CGMDE-43807") or issue in testPlanTestExecutions("CGMDE-40872") or issue in testPlanTestExecutions("CGMDE-40561") or issue in testPlanTestExecutions("CGMDE-40025") or issue in testPlanTestExecutions("CGMDE-35979") or issue in 
+testPlanTestExecutions("CGMDE-34473") or issue in testPlanTestExecutions("CGMDE-33967") or issue in testPlanTestExecutions("CGMDE-33949") or issue in
+testPlanTestExecutions("CGMDE-33338") or issue in testPlanTestExecutions("CGMDE-24979") or issue in testPlanTestExecutions("CGMDE-24881") or issue in
+testPlanTestExecutions("CGMDE-21296") or issue in testPlanTestExecutions("CGMDE-20810") or issue in testPlanTestExecutions("CGMDE-20547"))
+
+Tests – 
+project = "CGM Data Engineering" AND (issue in testPlanTests("CGMDE-57909") or issue in testPlanTests("CGMDE-53491") or issue in testPlanTests("CGMDE-50767") or 
+issue in testPlanTests("CGMDE-49630") or issue in testPlanTests("CGMDE-47732") or issue in testPlanTests("CGMDE-45725") or issue in testPlanTests("CGMDE-43807") or
+issue in testPlanTests("CGMDE-40872") or issue in testPlanTests("CGMDE-40561") or issue in testPlanTests("CGMDE-40025") or issue in testPlanTests("CGMDE-35979") or issue in testPlanTests("CGMDE-34473") or issue in testPlanTests("CGMDE-33967") or issue in testPlanTests("CGMDE-33949") or issue in testPlanTests("CGMDE-33338") or 
+issue in testPlanTests("CGMDE-24979") or issue in testPlanTests("CGMDE-24881") or issue in testPlanTests("CGMDE-21296") or issue in testPlanTests("CGMDE-20810") or
+issue in testPlanTests("CGMDE-20547")) AND NOT (summary ~ "Trade Rep")
+ 
+
+DFA - 
+(
+  summary ~ "DFA" OR
+  label ~ "DF-Automation" OR
+  Component = Regression OR
+  creator in (ckuma2, ncota, sgupt3, rjha1) OR
+  assignee in (ckuma2, ncota, sgupt3, rjha1) OR
+  reporter in (ckuma2, ncota, sgupt3, rjha1)
+)
+AND key > CGMDE-1
+AND issuetype in ("Test", "Test Set", "Test Plan", "Pre-Condition") ORDER BY key DESC
+
+Manish -
+
+------- DF JQLs ---------
+
+Query 1: 
+EPIC:
+project = "CGM Data Engineering" AND type = Epic and summary !~ "DFA" and summary ~ 'Test Case for DF'
+
+Query 2: 
+Test Execution: New: 
+project = "CGM Data Engineering" AND (type = "Test Execution") and component = "DF | Test" order by createdDate desc
+
+Query 3: Defects:
+project = "CGM Data Engineering" and type = Defect  and component IN ('DF | Defect Backlog') order by updated DESC
+
+Query 4:
+Test Set:
+project = "CGM Data Engineering" AND type = "Test Set" AND component = "DF | Test" and summary !~ 'OB'
+
+Query 5:
+Test Plan:
+project = "CGM Data Engineering" AND type = "Test Plan" AND status != closed AND reporter in (nlin5, ncota, echen26, prathnak, magraw1, sagarw51,abais, vchauha8, adhanire)   AND Summary ~ deployment
+
+Query 6
+Test Cases: (in the block of 10 functions)
+project = "CGM Data Engineering" AND (type in ("Test") AND (reporter in (nlin5, ncota, magraw1, sagarw51,abais, vchauha8, adhanire) AND Summary ~ deployment) or ( issue in testPlanTests("CGMDE-26764") or  issue in testPlanTests("CGMDE-32812") or  issue in testPlanTests("CGMDE-29042") or  issue in testPlanTests("CGMDE-24913") or issue in testPlanTests("CGMDE-27673") or issue in testPlanTests("CGMDE-30272") or  issue in testPlanTests("CGMDE-34561") or  issue in testPlanTests("CGMDE-34562")))
+
+project = "CGM Data Engineering" AND (type in ("Test") AND (reporter in (nlin5, ncota, magraw1, sagarw51,abais, vchauha8, adhanire) AND Summary ~ deployment) or (
+issue in testPlanTests("CGMDE-38501") or issue in testPlanTests("CGMDE-46257") or  issue in testPlanTests("CGMDE-43738") or  issue in testPlanTests("CGMDE-47295") or issue in testPlanTests("CGMDE-48981") or issue in testPlanTests("CGMDE-33023") or  issue in testPlanTests("CGMDE-33032") or  issue in testPlanTests("CGMDE-59187") or issue in testPlanTests("CGMDE-57706") or issue in testPlanTests("CGMDE-46745"))) 
+
+project = "CGM Data Engineering" AND (type in ("Test") AND (reporter in (nlin5, ncota, magraw1, sagarw51,abais, vchauha8, adhanire) AND Summary ~ deployment) or (issue in testPlanTests("CGMDE-62426") or issue in testPlanTests("CGMDE-69314") or issue in testPlanTests("CGMDE-23135") or issue in testPlanTests("CGMDE-19592") or issue in testPlanTests("CGMDE-44519") or issue in testPlanTests("CGMDE-12610") or issue in testPlanTests("CGMDE-23239") or issue in testPlanTests("CGMDE-27676") or issue in testPlanTests("CGMDE-66472") or issue in testPlanTests("CGMDE-68817") or issue in testPlanTests("CGMDE-21120") or issue in testPlanTests("CGMDE-23134")))

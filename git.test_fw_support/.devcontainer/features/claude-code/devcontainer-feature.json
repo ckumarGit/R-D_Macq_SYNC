@@ -1,0 +1,6 @@
+{
+  "id": "claude-code",
+  "version": "1.0.0",
+  "name": "Claude Code CLI",
+  "description": "Installs the Claude Code CLI (stable channel) using the internet bundle for SSL."
+}

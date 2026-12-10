@@ -1,0 +1,22 @@
+DF Squad Weekly Report - Week Ending 11 Sep 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  RLS highlights:
+    - Polling module assessed and consolidated into the assertion modularisation ticket, to be delivered as part of that work.
+    - E2E regression testing completed across all RLS test cases with baseline config-monitor validated, providing a solid quality checkpoint ahead of further development.
+    - Smart Cleanup Module development kicked off and progressed rapidly through the week — from initial build through integration testing and code merge, reaching a merged state by end of week.
+    - Code contributions from team members were reviewed and merged as part of the integration effort, ensuring alignment across the module's components.
+
+  ---
+  Additional / Side tasks:
+    - Jira story creation and planning session.
+
+  ---
+  Week summary: The week delivered a full Smart Cleanup Module build-to-merge cycle alongside RLS polling integration and a clean E2E regression pass, setting a strong foundation for the sprint ahead.
+
+  Regards,

@@ -1,0 +1,1271 @@
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: testset-chai-v2-reg-stat
+  namespace: auth
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true
+data:
+  testset_reg_stats.py: | #py
+    #!/usr/bin/env python
+    """Regression-stats HTML report generator (Option B refactor).
+
+    Three-phase pipeline:
+      1. DataCollector.collect_db()   -> DbData
+      2. DataCollector.collect_jira() -> JiraData
+      3. HtmlRenderer.render(...)     -> writes the HTML file
+    Report orchestrates the three phases.
+    """
+    import os
+    import re
+    import copy
+    import calendar
+    import argparse
+    from dataclasses import dataclass, field
+    from datetime import datetime
+    from typing import Optional
+
+    import pandas as pd
+    import requests
+    from requests.auth import HTTPBasicAuth
+
+    from testset_lib_jira import JiraClient  # pytype: disable=import-error
+    from testset_lib_aurora_utils import AuroraUtils  # pytype: disable=import-error
+    from testset_lib_logger import logger  # pytype: disable=import-error
+    from testset_lib_s3_utils import S3Utils  # pytype: disable=import-error
+
+
+    # =============================================================================
+    # Module-level declarations (configuration, lookups)
+    # =============================================================================
+
+    OLD_JIRA_CLOSED_STATUSES = {'closed', 'done', 'resolved', 'cancelled'}
+
+    AVG_STAT_COUNT = 0  # number of historic cycles to include alongside current period
+
+    # Top-level deliverable groupings; OVERALL is computed
+    HIGHLEVEL_GROUPING = ['Data-Foundation', 'On-Boarding']
+
+    # Sub-group definitions: ['wf_name_pattern', 'test_profile', 'sub_group_name', 'deliverables']
+    WF_MONITOR_LS = [
+        ['testset-runner-regression-batch-complx-df3%%%%',     'regression_batch_cmplx_df3: true', 'Batch-Complex-DF3', 'Data-Foundation'],
+        ['testset-runner-regression-d1%%%%',                   'regression_d1: true',              'Batch-DF-Group1',   'Data-Foundation'],
+        ['testset-runner-regression-d2%%%%',                   'regression_d2: true',              'Batch-DF-Group2',   'Data-Foundation'],
+        ['testset-runner-regression-ev-grp1%%%%',              'regression_events_grp1: true',     'Events-DF-Group1',  'Data-Foundation'],
+        ['testset-runner-regression-ev-grp2%%%%',              'regression_events_grp2: true',     'Events-DF-Group2',  'Data-Foundation'],
+        ['testset-runner-regression-ev-nbm%%%%',               'regression_events_nbm: true',      'Events-NBM',        'Data-Foundation'],
+        ['testset-runner-regression-ev-v3%%%%',                'regression_events_v3: true',       'Events-V3',         'Data-Foundation'],
+        ['testset-runner-regression-snap-d3%%%%',              'regression_snapshot: true',        'Snapshot-DF3',      'Data-Foundation'],
+        ['testset-runner-regression-snap-d4%%%%',              'regression_d4_snapshot: true',     'Snapshot-DF4',      'Data-Foundation'],
+        ['testset-runner-regression-rls%%%%',                  'regression_rls: true',             'RLS',               'Data-Foundation'],
+        ['testset-runner-regression-cls%%%%',                  'regression_cls: true',             'CLS',               'Data-Foundation'],
+        ['testset-runner-regression-igd-batch-simple%%%%',     'regression_igd_batch_simple: true','Batch-IGD',         'On-Boarding'],
+        ['testset-runner-regression-igd-batch-complex%%%%',    'regression_igd_batch_complex: true','Batch-Complex-IGD','On-Boarding'],
+        ['testset-runner-regression-ob%%%%',                   'regression_ob: true',              'Batch-OB',          'On-Boarding'],
+        ['testset-runner-regression-ev-hp%%%%',                'regression_events_hp: true',       'Events-HP',         'On-Boarding'],
+        ['testset-runner-regression-ev-dupes%%%%',             'regression_events_dupes: true',    'Events-Dupes',      'On-Boarding'],
+        ['testset-runner-regression-ev-simple-igd%%%%',        'regression_events_igd_simple: true','Events-Simple-IGD','On-Boarding'],
+        ['testset-runner-regression-ev-complex-igd%%%%',       'regression_events_igd_nbm_bm: true','Events-NBM-IGD',   'On-Boarding'],
+    ]
+
+
+    # =============================================================================
+    # Module-level helpers (used by both DataCollector and HtmlRenderer)
+    # =============================================================================
+
+    def get_timestamp() -> str:
+        """Report-generation timestamp; honours REG_STAT_FREEZE_TS for diff testing."""
+        frozen = os.getenv('REG_STAT_FREEZE_TS')
+        if frozen:
+            return frozen
+        return datetime.now().strftime('%Y-%m-%d_%H%M%S')
+
+
+    def jira_date_format(date_str: str) -> str:
+        return f'{date_str[:4]}/{date_str[4:6]}/{date_str[6:]}'
+
+
+    def get_prev_month(date: str) -> str:
+        """Roll back the YYYYMMDD date by one month, clamping to month length."""
+        month = int(date[4:6])
+        year = int(date[:4])
+        if month == 1:
+            month, year = 12, year - 1
+        else:
+            month -= 1
+        month_s = str(month).zfill(2)
+        year_s = str(year)
+        if int(date[6:]) > 28:
+            if month in (4, 6, 9, 11):
+                return year_s + month_s + '30'
+            if month == 2:
+                return year_s + month_s + ('29' if year % 4 == 0 else '28')
+            if month in (1, 3, 5, 7, 8, 10, 12):
+                if int(date[6:]) == 30:
+                    return year_s + month_s + '31'
+                return year_s + month_s + date[6:]
+        return year_s + month_s + date[6:]
+
+
+    def get_jira_url_for_tickets(ticket_keys) -> str:
+        """Pick old vs new JIRA base URL based on ticket key prefixes and env preference."""
+        if not ticket_keys:
+            return ""
+        old_jira_url = os.getenv('OLD_JIRA_URL', "https://jira.internal.macquarie.com")
+        new_jira_url = os.getenv('NEW_JIRA_URL', "https://macquarie.atlassian.net")
+        prefer_new_jira = os.getenv('PREFER_NEW_JIRA', 'false').lower() in ('true', '1', 'yes')
+        new_jira_patterns = os.getenv('NEW_JIRA_PATTERNS', 'CGMDATAT-').split(',')
+
+        if isinstance(ticket_keys, str):
+            ticket_keys = [ticket_keys]
+        for pattern in new_jira_patterns:
+            pattern = pattern.strip()
+            if any(key.startswith(pattern) for key in ticket_keys):
+                return new_jira_url
+        return new_jira_url if prefer_new_jira else old_jira_url
+
+
+    def create_jira_link(ticket_keys, link_text: str = "Open in JIRA", use_browse: bool = False) -> str:
+        if not ticket_keys:
+            return ""
+        base_url = get_jira_url_for_tickets(ticket_keys)
+        if use_browse and len(ticket_keys) == 1:
+            return f"<a href='{base_url}/browse/{ticket_keys[0]}'>{ticket_keys[0]}</a>"
+        if isinstance(ticket_keys, str):
+            ticket_keys = [ticket_keys]
+        jql_keys = ','.join(ticket_keys)
+        return f"<a href='{base_url}/issues/?jql=key in ({jql_keys})'>{link_text}</a>"
+
+
+    def convert_to_link(tracker_id: str) -> str:
+        """Insert hyphen for legacy CGMDExxx ids and wrap as a JIRA link."""
+        if '-' not in tracker_id and tracker_id.startswith('CGMDE'):
+            tracker_id = tracker_id[:5] + '-' + tracker_id[5:]
+        elif not tracker_id.startswith('CGMDE'):
+            logger.error(f"Can not covert to link. Invalid tracker id: {tracker_id}")
+        return create_jira_link([tracker_id], use_browse=True)
+
+
+    def _flatten_adf(node, out):
+        """Walk an Atlassian Document Format dict and collect all 'text' nodes."""
+        if isinstance(node, dict):
+            if node.get('type') == 'text':
+                out.append(node.get('text', ''))
+            for child in node.get('content', []) or []:
+                _flatten_adf(child, out)
+        elif isinstance(node, list):
+            for child in node:
+                _flatten_adf(child, out)
+
+
+    def get_issue_description_text(issue: dict) -> str:
+        """Description as plain text. New JIRA returns ADF dicts; old returns strings."""
+        desc = (issue.get('fields') or {}).get('description')
+        if desc is None:
+            return ''
+        if isinstance(desc, str):
+            return desc
+        if isinstance(desc, dict):
+            out = []
+            _flatten_adf(desc, out)
+            return '\n'.join(out)
+        return str(desc)
+
+
+    def is_issue_closed(issue: dict) -> bool:
+        """New JIRA: status.statusCategory.key=='done'. Old JIRA: status.name in OLD_JIRA_CLOSED_STATUSES."""
+        if not isinstance(issue, dict):
+            return False
+        status = (issue.get('fields') or {}).get('status') or {}
+        if issue.get('_origin') == 'new':
+            cat = (status.get('statusCategory') or {}).get('key', '')
+            return str(cat).lower() == 'done'
+        return str(status.get('name', '')).strip().lower() in OLD_JIRA_CLOSED_STATUSES
+
+
+    def to_title_case(s: str) -> str:
+        components = re.split(r'[_\s]+', s)
+        return components[0].title() + ' ' + ' '.join(x.title() for x in components[1:])
+
+
+    # =============================================================================
+    # Dual JIRA client (new macquarie.atlassian.net + old jira.internal.macquarie.com)
+    # =============================================================================
+
+    class SimpleNewJiraClient:
+        """Jira client for macquarie.atlassian.net (New JIRA)."""
+
+        def __init__(self):
+            base_username = os.getenv('JIRACLOUD_USERNAME', 'cgmde_kd')
+            self.username = f"{base_username}@macquarie.com" if '@' not in base_username else base_username
+            logger.debug(f"JIRA Cloud Username: {self.username}")
+
+            jiracloud_token = os.getenv('JIRACLOUD_API_TOKEN', '').strip()
+            jira_token = os.getenv('JIRA_API_TOKEN', '').strip()
+            if jiracloud_token:
+                self.api_token = jiracloud_token
+                token_source = 'JIRACLOUD_API_TOKEN secret'
+            elif jira_token:
+                self.api_token = jira_token
+                token_source = 'JIRA_API_TOKEN (local testing)'
+            else:
+                logger.error("No JIRA Cloud API token found.")
+                self.available = False
+                return
+
+            self.base_url = 'https://macquarie.atlassian.net'
+            self.api_url = f'{self.base_url}/rest/api/3'
+            self.auth = HTTPBasicAuth(self.username, self.api_token)
+            self.available = True
+            logger.info(f"SimpleNewJiraClient initialized - Token source: {token_source}")
+
+            try:
+                if not self._test_connection():
+                    logger.error("New JIRA authentication failed - check credentials")
+                    self.available = False
+            except Exception as e:
+                logger.error(f"New JIRA connection test failed: {e}")
+                self.available = False
+
+        def _test_connection(self) -> bool:
+            try:
+                response = requests.get(f'{self.api_url}/myself', auth=self.auth, timeout=10)
+                if response.status_code == 200:
+                    logger.info(f"New JIRA connection verified for user: {response.json().get('displayName', 'Unknown User')}")
+                    return True
+                logger.error(f"New JIRA connection failed: HTTP {response.status_code}")
+                return False
+            except Exception as e:
+                logger.error(f"New JIRA connection test error: {e}")
+                return False
+
+        def get_jira_query_results(self, jql_query: str, max_results: int = 1000) -> list:
+            if not self.available:
+                return []
+            try:
+                payload = {
+                    'jql': jql_query,
+                    'maxResults': max_results,
+                    'fields': ['key', 'summary', 'status', 'assignee', 'reporter', 'created', 'updated',
+                               'description', 'issuetype', 'priority', 'resolution', 'labels', 'components'],
+                }
+                headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
+                response = requests.post(f'{self.api_url}/search/jql', auth=self.auth,
+                                         json=payload, headers=headers, timeout=60)
+                if response.status_code != 200:
+                    logger.error(f"New JIRA Query failed: HTTP {response.status_code}")
+                    return []
+                issues_data = response.json().get('issues', [])
+                logger.info(f"New JIRA: Found {len(issues_data)} issues")
+                return [{'key': it.get('key'), 'id': it.get('id'), 'fields': it.get('fields', {})} for it in issues_data]
+            except Exception as e:
+                logger.error(f"New JIRA Query error: {e}")
+                return []
+
+
+    class DualJiraClient:
+        """Tries both old and new JIRA systems and merges results, tagging origin."""
+
+        def __init__(self):
+            self.old_jira = JiraClient()
+            self.old_available = bool(self.old_jira.server)
+            self.new_jira = SimpleNewJiraClient()
+            self.new_available = self.new_jira.available
+            logger.info(f"Dual JIRA Client - Old: {self.old_available}, New: {self.new_available}")
+
+        def translate_jql_for_new_jira(self, jql_query: str) -> str:
+            """Map old-JIRA component/Epic-Name regression queries to a CGMDATAT-based pattern."""
+            is_regression_query = (
+                'component = Regression' in jql_query
+                or '"Epic Name"' in jql_query
+                or 'summary ~ Regression' in jql_query
+            )
+            if not is_regression_query:
+                return jql_query
+
+            date_constraint = ""
+            if 'created >=' in jql_query or 'created <=' in jql_query or 'created >' in jql_query or 'created <' in jql_query:
+                date_matches = re.findall(r'created [><=]+ "[^"]*"', jql_query)
+                if date_matches:
+                    date_constraint = ' AND ' + ' AND '.join(date_matches)
+
+            if 'issuetype = Defect' in jql_query:
+                translated = f'project = CGMDATAT AND issuetype IN (Defect, Bug) AND summary ~ regression{date_constraint}'
+            elif 'issuetype = Story' in jql_query:
+                translated = f'project = CGMDATAT AND issuetype IN (Story, Task) AND summary ~ regression{date_constraint}'
+            else:
+                translated = f'project = CGMDATAT AND text ~ regression{date_constraint}'
+            logger.info(f"Translated query for new JIRA: {translated}")
+            return translated
+
+        def get_jira_query_results(self, jql_query: str, max_results: int = 1000, prefer_new: bool = True) -> list:
+            all_issues = []
+            seen_keys = set()
+            prefer_new = os.getenv('PREFER_NEW_JIRA', 'true').lower() in ('true', '1', 'yes')
+
+            if prefer_new and self.new_available:
+                self._merge_new_jira(jql_query, max_results, all_issues, seen_keys)
+            if self.old_available:
+                self._merge_old_jira(jql_query, max_results, all_issues, seen_keys)
+            if not prefer_new and self.new_available:
+                self._merge_new_jira(jql_query, max_results, all_issues, seen_keys, fallback=True)
+            if not self.old_available and not self.new_available:
+                logger.warning("Neither old nor new JIRA systems are available")
+            logger.info(f"Combined JIRA results: {len(all_issues)} total issues")
+            return all_issues
+
+        def _merge_new_jira(self, jql, max_results, all_issues, seen_keys, fallback=False):
+            try:
+                translated = self.translate_jql_for_new_jira(jql)
+                label = "New JIRA (fallback)" if fallback else "New JIRA"
+                logger.info(f"Querying {label}: {translated[:100]}...")
+                for issue in self.new_jira.get_jira_query_results(translated, max_results):
+                    if issue['key'] not in seen_keys:
+                        issue['_origin'] = 'new'
+                        all_issues.append(issue)
+                        seen_keys.add(issue['key'])
+            except Exception as e:
+                logger.error(f"New JIRA query failed: {e}")
+
+        def _merge_old_jira(self, jql, max_results, all_issues, seen_keys):
+            try:
+                logger.info(f"Querying Old JIRA: {jql[:100]}...")
+                for issue in self.old_jira.get_jira_query_results(jql):
+                    issue_key = getattr(issue, 'key', issue.get('key') if isinstance(issue, dict) else None)
+                    if not issue_key or issue_key in seen_keys:
+                        continue
+                    if hasattr(issue, 'fields'):
+                        compat = {
+                            'key': issue_key,
+                            'fields': {
+                                'status': {'name': getattr(issue.fields.status, 'name', 'Unknown')},
+                                'summary': getattr(issue.fields, 'summary', ''),
+                                'description': getattr(issue.fields, 'description', ''),
+                                'labels': getattr(issue.fields, 'labels', []),
+                                'created': getattr(issue.fields, 'created', ''),
+                                'updated': getattr(issue.fields, 'updated', ''),
+                            },
+                        }
+                    else:
+                        compat = issue
+                    compat['_origin'] = 'old'
+                    all_issues.append(compat)
+                    seen_keys.add(issue_key)
+                logger.info(f"Old JIRA returned issues; running total {len(all_issues)}")
+            except Exception as e:
+                logger.error(f"Old JIRA query failed: {e}")
+
+        @property
+        def server(self):
+            return self.old_available or self.new_available
+
+
+    # =============================================================================
+    # Data containers (output of phase 1 and 2; consumed by renderer)
+    # =============================================================================
+
+    @dataclass
+    class DbData:
+        start_date: str
+        end_date: str
+        hist_execution_stats: list = field(default_factory=list)        # 2D list incl. header row
+        breakdown_tc_count: list = field(default_factory=list)          # rows of [Deliverables, Sub-Group, TC Count(html)]
+        execution_stats: list = field(default_factory=list)             # rows of [Deliverables, Total, Pass, Pass%]
+        reg_summary_data: list = field(default_factory=list)            # rows of [Deliverables, Sub Group, Total, Failed, Fail%]
+        highlevel_grouping_stats: list = field(default_factory=list)    # current TC coverage (with JIRA Links column)
+        breakdown_view_df: Optional[pd.DataFrame] = None                # current TC coverage breakdown (with JIRA Links column)
+
+
+    @dataclass
+    class JiraData:
+        """All JIRA-derived state needed by the renderer."""
+        # All open + closed-during-period issues, grouped Deliverables -> Sub-Group -> [(key, is_closed)]
+        all_open_grouped: dict = field(default_factory=dict)
+        # Per-period defects, grouped same way
+        btwn_issues_grouped: dict = field(default_factory=dict)
+        # Per-period: issues by status
+        issues_by_status: list = field(default_factory=list)
+        # Per-period: issues grouped by category-label
+        issue_label_group: list = field(default_factory=list)
+        # Per-period stories
+        stories_by_status: list = field(default_factory=list)
+
+
+    # =============================================================================
+    # Phase 1 + 2: DataCollector
+    # =============================================================================
+
+    class DataCollector:
+        """Owns Aurora + JIRA clients; runs the SQL/JQL and grooms data into dataclasses."""
+
+        def __init__(self, start_date: str, end_date: str,
+                     aurora_utils: AuroraUtils, jira_client: DualJiraClient):
+            self.start_date = start_date
+            self.end_date = end_date
+            self.aurora = aurora_utils
+            self.jira = jira_client
+
+        # ---- Phase 1: Aurora ---------------------------------------------------
+
+        def collect_db(self) -> DbData:
+            logger.info("Phase 1: collecting Aurora data")
+            data = DbData(start_date=self.start_date, end_date=self.end_date)
+            data.hist_execution_stats = self._build_hist_execution_stats()
+            data.breakdown_tc_count = self._build_breakdown_tc_count()
+            data.execution_stats = self._build_group_execution_stats()
+            data.reg_summary_data = self._build_reg_summary_data()
+            data.highlevel_grouping_stats = self._build_highlevel_grouping_stats()
+            data.breakdown_view_df = self._build_breakdown_view_df()
+            return data
+
+        # SQL builders ----------------------------------------------------------
+
+        @staticmethod
+        def _logical_tc_list_sql(group: list) -> str:
+            return f"""
+                        SELECT
+                        '{group[3]}' as Deliverables, count(*) as TC_No,
+                        (SELECT count(*) from meta.test_runner_mapping where test_profile like '%%%%%%%%{group[1]}%%%%%%%%') as Daily_Monitored,
+                        (SELECT STRING_AGG(test_case_id, ', ' order by test_case_id DESC) from meta.test_runner_mapping where test_profile not like '%%%%%%%%{group[1]}%%%%%%%%'
+                        and test_profile like '%%%%%%%%{group[1].replace('true','false')}%%%%%%%%') as TCs_Not_Monitored
+                        from meta.test_runner_mapping where test_profile like '%%%%%%%%{group[1].split(' ')[0]}%%%%%%%%'
+                        """
+
+        @staticmethod
+        def _l2_tc_list_sql(group: list) -> str:
+            return f"""
+                        SELECT
+                        '{group[2]}' as Sub_Group_Name, count(*) as TC_No,
+                        (SELECT count(*) from meta.test_runner_mapping where test_profile like '%%%%%%%%{group[1]}%%%%%%%%') as Daily_Monitored,
+                        (SELECT STRING_AGG(test_case_id, ',' order by test_case_id DESC) from meta.test_runner_mapping where test_profile not like '%%%%%%%%{group[1]}%%%%%%%%'
+                        and test_profile like '%%%%%%%%{group[1].replace('true','false')}%%%%%%%%') as TCs_Not_Monitored
+                        from meta.test_runner_mapping where test_profile like '%%%%%%%%{group[1].split(' ')[0]}%%%%%%%%'
+                        """
+
+        def _wf_stat_sql(self, wf_pattern: list, start_date: str, end_date: str) -> str:
+            return f"""
+            SELECT SUM(CAST(SPLIT_PART(pass_ratio, '/', 1) AS INTEGER)) AS total_passed,
+                SUM(CAST(SPLIT_PART(pass_ratio, '/', 2) AS INTEGER)) AS total_tests,
+                ROUND((SUM(CAST(SPLIT_PART(pass_ratio, '/', 1) AS INTEGER))::numeric / SUM(CAST(SPLIT_PART(pass_ratio, '/', 2) AS INTEGER))::numeric) * 100, 2) AS pass_percentage,
+                count(*) as no_test_runs
+            FROM meta.testset_regression_result trr
+            where testset_run_wf like '{wf_pattern[0]}' AND testset_run_wf SIMILAR TO '%%%%[0-9]{{10}}'
+            AND SUBSTRING(testset_run_id FROM 1 FOR 8) BETWEEN '{start_date}' AND '{end_date}';
+                """
+
+        def _wf_executed_tc_sql(self, wf_pattern: list, start_date: str, end_date: str) -> str:
+            return f"""
+                SELECT string_agg(DISTINCT value, ', ') AS list_of_executed_tc
+                FROM meta.testset_regression_result,
+                LATERAL unnest(string_to_array(list_of_executed_tc, ', ')) AS value
+                WHERE testset_run_wf like '{wf_pattern[0]}' AND testset_run_wf SIMILAR TO '%%%%[0-9]{{10}}'
+                AND SUBSTRING(testset_run_id FROM 1 FOR 8) BETWEEN '{start_date}' AND '{end_date}';
+            """
+
+        @staticmethod
+        def _resolve_results_table(wf_pattern: list) -> str:
+            """Pick the right results table based on the WF name.
+
+            RLS is shaped differently from the others: rows live in
+            meta.rls_assertion_result, keyed by `run_time` (with underscore
+            between date and HHMMSS) rather than `testset_run_id`, and the
+            per-assertion outcome lives in column `status`. The l2 SQL
+            builders below special-case this table.
+            """
+            name = wf_pattern[0].lower()
+            if 'rls' in name:
+                return 'meta.rls_assertion_result'
+            if 'snapshot' in name or 'snap' in name:
+                return 'meta.test_results_snapshot'
+            if any(tag in name for tag in ['-ev-', 'event-']):
+                return 'meta.test_results_events_dummy'
+            return 'meta.test_results'
+
+        def _l2_wf_stat_sql(self, wf_pattern: list, start_date: str, end_date: str) -> str:
+            results_table = self._resolve_results_table(wf_pattern)
+            # Per-result-table column shape:
+            #   meta.test_results_snapshot       -> outcome col 'assertion_results', run id 'testset_run_id'
+            #   meta.rls_assertion_result        -> outcome col 'status',            run id derived from 'run_time'
+            #   meta.test_results / events_dummy -> outcome col 'regression_result', run id 'testset_run_id'
+            if results_table == 'meta.rls_assertion_result':
+                run_id_expr = "REPLACE(run_time, '_', '')"
+                result_col = 'status'
+            else:
+                run_id_expr = 'testset_run_id'
+                result_col = 'assertion_results' if results_table.endswith('_snapshot') else 'regression_result'
+            return f"""
+                WITH  regression
+                    AS ( SELECT test_case_id , count(test_case_id) as failed_count, STRING_AGG(testset_run_id, ', ' order by testset_run_id DESC) as testset_run_id_list from(
+                        SELECT test_case_id, {run_id_expr} AS testset_run_id from {results_table} where {run_id_expr} in (
+                            select testset_run_id from meta.testset_regression_result trr
+                            where testset_run_wf like '{wf_pattern[0]}' AND testset_run_wf SIMILAR TO '%%%%[0-9]{{10}}'
+                            and SUBSTRING(testset_run_id FROM 1 FOR 8) BETWEEN '{start_date}' AND '{end_date}'
+                            order by testset_run_id desc
+                        ) and {result_col} != 'PASS' group by {run_id_expr}, test_case_id ) GROUP BY test_case_id ),
+                names
+                    AS (SELECT test_case_id, test_set from meta.test_runner_mapping where test_case_id in (select test_case_id from regression))
+                SELECT regression.test_case_id, names.test_set, regression.failed_count, regression.testset_run_id_list from regression INNER JOIN names ON regression.test_case_id = names.test_case_id
+                """
+
+        def _l2_wf_total_tc_sql(self, wf_pattern: list, start_date: str, end_date: str) -> str:
+            results_table = self._resolve_results_table(wf_pattern)
+            run_id_expr = "REPLACE(run_time, '_', '')" if results_table == 'meta.rls_assertion_result' else 'testset_run_id'
+            return f"""
+                SELECT
+                    test_case_id,
+                    COUNT(DISTINCT testset_run_id) AS total_tc_count
+                FROM (
+                SELECT test_case_id, {run_id_expr} AS testset_run_id from {results_table} where {run_id_expr} in (
+                            select testset_run_id from meta.testset_regression_result trr
+                            where testset_run_wf like '{wf_pattern[0]}' AND testset_run_wf SIMILAR TO '%%%%[0-9]{{10}}'
+                            and SUBSTRING(testset_run_id FROM 1 FOR 8) BETWEEN '{start_date}' AND '{end_date}'
+                            order by testset_run_id desc
+                        ) group by {run_id_expr}, test_case_id
+                )
+                GROUP BY test_case_id
+                """
+
+        # Aurora helpers ---------------------------------------------------------
+
+        def _wf_executed_tc(self, wf_pattern: list, start_date: str, end_date: str) -> list:
+            return self.aurora.execute_query_get_dic(query=self._wf_executed_tc_sql(wf_pattern, start_date, end_date))
+
+        def _wf_stat(self, wf_pattern: list, start_date: str, end_date: str):
+            return self.aurora.execute_query_get_dic(query=self._wf_stat_sql(wf_pattern, start_date, end_date))
+
+        def _l2_wf_stat(self, wf_pattern: list, start_date: str, end_date: str) -> list:
+            return self.aurora.execute_query_get_dic(query=self._l2_wf_stat_sql(wf_pattern, start_date, end_date))
+
+        def _l2_wf_total_tc(self, wf_pattern: list, start_date: str, end_date: str) -> int:
+            df = pd.DataFrame(self.aurora.execute_query_get_dic(query=self._l2_wf_total_tc_sql(wf_pattern, start_date, end_date)))
+            if 'total_tc_count' not in df.columns:
+                return 0
+            return int(df['total_tc_count'].sum())
+
+        @staticmethod
+        def _l2_fail_tc_count(results: list) -> int:
+            if not results:
+                return 0
+            df = pd.DataFrame(results)
+            if 'failed_count' not in df.columns:
+                return 0
+            return int(df['failed_count'].sum())
+
+        # Builders for DbData fields --------------------------------------------
+
+        def _build_hist_execution_stats(self) -> list:
+            """Mirrors get_hist_wf_total_tc + process_hist_execution_data."""
+            hist_execution_data = []
+            start_date, end_date = self.start_date, self.end_date
+            for _ in range(AVG_STAT_COUNT + 1):
+                execution_stats = []
+                for group in HIGHLEVEL_GROUPING:
+                    group_total = [0, 0, 0]
+                    for wf_name in WF_MONITOR_LS:
+                        if wf_name[3] != group:
+                            continue
+                        results = self._wf_stat(wf_name, start_date, end_date)
+                        if not results:
+                            continue
+                        if results[0]['total_passed'] is not None:
+                            group_total[0] += results[0]['total_passed']
+                        if results[0]['total_tests'] is not None:
+                            group_total[1] += results[0]['total_tests']
+                        if results[0]['no_test_runs'] is not None:
+                            group_total[2] += results[0]['no_test_runs']
+                    pass_pct = round((group_total[0] / group_total[1]) * 100, 2) if group_total[1] > 0 else 0
+                    execution_stats.append([group, group_total[0], group_total[1], pass_pct, group_total[2]])
+                total_tests = sum(x[2] for x in execution_stats)
+                overall_pass_pct = round((sum(x[1] for x in execution_stats) / total_tests) * 100, 2) if total_tests > 0 else 0
+                execution_stats.append([
+                    'OVERALL', sum(x[1] for x in execution_stats), total_tests, overall_pass_pct, sum(x[4] for x in execution_stats),
+                ])
+                hist_execution_data.append([start_date, end_date, copy.deepcopy(execution_stats)])
+                start_date = get_prev_month(start_date)
+                end_date = get_prev_month(end_date)
+            return self._process_hist_execution_data(hist_execution_data)
+
+        def _process_hist_execution_data(self, hist_execution_data: list) -> list:
+            ordered_keys = HIGHLEVEL_GROUPING
+            rows = [['GROUP NAME / Dates(YYYYMMDD)'] + ordered_keys]
+            for data in hist_execution_data:
+                row = [f'{data[0]} - {data[1]}']
+                for group in ordered_keys:
+                    for item in data[2]:
+                        if item[0] != group:
+                            continue
+                        new_way_tc_count = 0
+                        for wf in [w for w in WF_MONITOR_LS if w[3] == group]:
+                            list_executed_tc = self._wf_executed_tc(wf, data[0], data[1])
+                            if list_executed_tc and 'list_of_executed_tc' in list_executed_tc[0]:
+                                tcs = list_executed_tc[0]['list_of_executed_tc']
+                                if tcs:
+                                    new_way_tc_count += len(tcs.split(', '))
+                            else:
+                                logger.error(f"No executed test cases found for workflow {wf[0]} in the given date range.")
+                        row.append(new_way_tc_count)
+                rows.append(row)
+            # transpose rows to columns and append OVERALL row
+            transposed = list(map(list, zip(*rows, strict=True)))
+            overall_row = ['OVERALL']
+            for col_idx in range(len(transposed[0]) - 1):
+                tmp_sum = 0
+                for r in transposed[1:]:
+                    if r[0] != 'OVERALL' and isinstance(r[col_idx + 1], int):
+                        tmp_sum += r[col_idx + 1]
+                overall_row.append(tmp_sum)
+            return transposed + [overall_row]
+
+        def _build_breakdown_tc_count(self) -> list:
+            """Per sub-group: TC count linked to the executed TC list in JIRA."""
+            rows = []
+            for wf_name in WF_MONITOR_LS:
+                list_executed_tc = self._wf_executed_tc(wf_name, self.start_date, self.end_date)
+                if not list_executed_tc or 'list_of_executed_tc' not in list_executed_tc[0]:
+                    logger.error(f"No executed test cases found for workflow {wf_name[0]} in the given date range.")
+                    continue
+                tcs = list_executed_tc[0]['list_of_executed_tc']
+                if not tcs:
+                    logger.error(f"No executed test cases found for workflow {wf_name[0]} in the given date range.")
+                    continue
+                tc_count_num = len(tcs.split(', '))
+                base_url = get_jira_url_for_tickets(tcs.split(', '))
+                tc_count_html = f"<a href='{base_url}/issues/?jql=key in ({tcs})'>{tc_count_num}</a>"
+                rows.append([wf_name[3], wf_name[2], tc_count_html])
+            return sorted(rows, key=lambda x: (x[0], x[1]))
+
+        def _build_group_execution_stats(self) -> list:
+            """Per Deliverable: total/pass counts, with the total cell linked to executed TCs."""
+            executed_tc_for_link = {}
+            sub_group_stats = []
+            for group in HIGHLEVEL_GROUPING:
+                for wf_name in WF_MONITOR_LS:
+                    if wf_name[3] != group:
+                        continue
+                    list_executed_tc = self._wf_executed_tc(wf_name, self.start_date, self.end_date)
+                    report_nm = wf_name[2]
+                    results = self._l2_wf_stat(wf_name, self.start_date, self.end_date)
+                    total_tc = self._l2_wf_total_tc(wf_name, self.start_date, self.end_date)
+                    fail_tc = self._l2_fail_tc_count(results)
+                    fail_pct = round((fail_tc / total_tc) * 100, 2) if total_tc else 0
+                    sub_group_stats.append([group, report_nm, total_tc, fail_tc, fail_pct])
+                    if list_executed_tc and 'list_of_executed_tc' in list_executed_tc[0]:
+                        executed_tc_for_link.setdefault(wf_name[3], []).append(list_executed_tc[0]['list_of_executed_tc'])
+
+            group_rows = []
+            for group in HIGHLEVEL_GROUPING:
+                subs = [r for r in sub_group_stats if r[0] == group]
+                total_tc = sum(r[2] for r in subs)
+                total_fail = sum(r[3] for r in subs)
+                total_pass = total_tc - total_fail
+                pass_pct = round((total_pass / total_tc) * 100, 2) if total_tc else 0
+                group_rows.append([group, total_tc, total_pass, pass_pct])
+
+            overall_tc = sum(r[1] for r in group_rows)
+            overall_pass = sum(r[2] for r in group_rows)
+            overall_pct = round((overall_pass / overall_tc) * 100, 2) if overall_tc else 0
+            group_rows.append(['OVERALL', overall_tc, overall_pass, overall_pct])
+
+            # link the Total cell to the JIRA list
+            for item in group_rows:
+                if item[0] in executed_tc_for_link:
+                    flat = [tc for sub in executed_tc_for_link[item[0]] if sub for tc in sub.split(', ') if tc]
+                    if flat:
+                        base_url = get_jira_url_for_tickets(flat)
+                        j_query = f'key in ({",".join(flat)})'
+                        item[1] = f"<a href='{base_url}/issues/?jql={j_query}'>{item[1]}</a>"
+            return group_rows
+
+        def _build_reg_summary_data(self) -> list:
+            """Per sub-group totals/fails, with the OVERALL TOTAL row appended."""
+            overall_stats = []
+            for wf_name in WF_MONITOR_LS:
+                results = self._l2_wf_stat(wf_name, self.start_date, self.end_date)
+                overall_stats.append([
+                    wf_name[2],                                     # report_nm
+                    results,
+                    self._l2_wf_total_tc(wf_name, self.start_date, self.end_date),
+                    self._l2_fail_tc_count(results),
+                    wf_name[3],                                     # deliverable
+                ])
+            rows = []
+            for row in overall_stats:
+                fail_pct = round((row[3] / row[2]) * 100, 2) if row[2] != 0 else 0
+                rows.append([row[4], row[0], row[2], row[3], fail_pct])
+            rows = sorted(rows, key=lambda x: (x[0], x[1]))
+            total_exe = sum(r[2] for r in rows)
+            total_fail = sum(r[3] for r in rows)
+            fail_pct = round((total_fail / total_exe) * 100, 2) if total_exe else 0
+            rows.append(['OVERALL', 'TOTAL', total_exe, total_fail, fail_pct])
+            return rows
+
+        def _build_highlevel_grouping_stats(self) -> list:
+            """Current TC coverage by deliverable, with JIRA link column."""
+            sql = ' UNION ALL '.join(self._logical_tc_list_sql(g) for g in WF_MONITOR_LS)
+            df = pd.DataFrame(self.aurora.execute_query_get_dic(query=sql))
+            agg = df.groupby('deliverables').agg({
+                'tc_no': 'sum',
+                'daily_monitored': 'sum',
+                'tcs_not_monitored': lambda x: ', '.join(filter(None, x)),
+            }).reset_index()
+            agg.loc[len(agg.index)] = [
+                'OVERALL',
+                agg['tc_no'].sum(),
+                agg['daily_monitored'].sum(),
+                ', '.join(filter(None, agg['tcs_not_monitored'].dropna().astype(str))),
+            ]
+            rows = agg.values.tolist()
+            for row in rows:
+                tcs_not_monitored = row[3]
+                row.append(create_jira_link(tcs_not_monitored.split(', ')) if tcs_not_monitored else "")
+            return rows
+
+        def _build_breakdown_view_df(self) -> pd.DataFrame:
+            """Detailed current TC coverage table with JIRA link column."""
+            sql = ' UNION ALL '.join(self._l2_tc_list_sql(g) for g in WF_MONITOR_LS)
+            result = self.aurora.execute_query_get_dic(query=sql)
+            for row in result:
+                for group in WF_MONITOR_LS:
+                    if group[2] == row['sub_group_name']:
+                        row['Deliverables'] = group[3]
+                        break
+            result = sorted(result, key=lambda x: x['Deliverables'])
+            total_tc_no = sum(r['tc_no'] for r in result)
+            total_daily = sum(r['daily_monitored'] for r in result)
+            total_tcs_not_monitored = ', '.join([r['tcs_not_monitored'] for r in result if r['tcs_not_monitored']])
+            result.append({
+                'Deliverables': 'OVERALL',
+                'sub_group_name': '',
+                'tc_no': total_tc_no,
+                'daily_monitored': total_daily,
+                'tcs_not_monitored': total_tcs_not_monitored,
+            })
+            df = pd.DataFrame(result)[['Deliverables', 'sub_group_name', 'tc_no', 'daily_monitored', 'tcs_not_monitored']]
+            df.columns = ['Deliverables', 'Sub Group Name', 'TC Count', 'Daily Monitored TC Count', 'TCs Not Monitored']
+            df['JIRA Links'] = df['TCs Not Monitored'].apply(lambda x: create_jira_link(x.split(', ')) if x else "")
+            return df
+
+        # ---- Phase 2: JIRA -----------------------------------------------------
+
+        def collect_jira(self) -> JiraData:
+            logger.info("Phase 2: collecting JIRA data")
+            data = JiraData()
+            data.all_open_grouped = self._collect_all_open_issues_grouped()
+            btwn_issues, data.issues_by_status, data.issue_label_group = self._collect_btwn_issues_with_categories()
+            data.btwn_issues_grouped = self._group_issues_by_subgroup(btwn_issues)
+            data.stories_by_status = self._collect_stories_by_status()
+            return data
+
+        @staticmethod
+        def _group_issues_by_subgroup(issues: list) -> dict:
+            """Map each issue (description-matched) to one or more sub-groups; unmatched -> Un-Mapped."""
+            wf_monitor_issues = []
+            for issue in issues:
+                is_wf_name_found = False
+                description_text = get_issue_description_text(issue)
+                closed_flag = is_issue_closed(issue)
+                if description_text:
+                    for wf_name in WF_MONITOR_LS:
+                        if str(wf_name[0]).replace('%', '') in description_text:
+                            wf_monitor_issues.append([wf_name[3], wf_name[2], issue.get('key'), closed_flag])
+                            is_wf_name_found = True
+                    if not is_wf_name_found:
+                        wf_monitor_issues.append(['Un-Mapped', 'Unknown', issue.get('key'), closed_flag])
+                else:
+                    wf_monitor_issues.append(['Un-Mapped', 'Unknown', issue.get('key'), closed_flag])
+
+            grouped: dict = {}
+            for deliverables, sub_group, key, closed in wf_monitor_issues:
+                grouped.setdefault(deliverables, {}).setdefault(sub_group, []).append([key, closed])
+            return grouped
+
+        def _collect_all_open_issues_grouped(self) -> dict:
+            jql = (f'issuetype = Defect AND ((summary ~ Regression AND (component = Regression OR '
+                   f'("Epic Name" = "Regression Framework" or "Epic Name"  = "[Placeholder Epic][Backlog] Regression Framework" ))) '
+                   f'OR component = Regression) AND key > CGMDE-1 AND (status != Closed OR (status = Closed AND '
+                   f'resolved >= "{jira_date_format(self.start_date)}" AND resolved <= "{jira_date_format(self.end_date)}"))')
+            issues = self.jira.get_jira_query_results(jql)
+            issues = sorted(issues, key=lambda x: getattr(x, 'key', x.get('key')))
+            return self._group_issues_by_subgroup(issues)
+
+        def _collect_btwn_issues_with_categories(self):
+            """Defects raised in the report period, with per-status and per-category breakdowns."""
+            jql = (f'issuetype = Defect AND (component = Regression OR "Epic Name" = "Regression Framework" or '
+                   f'"Epic Name"  = "[Placeholder Epic][Backlog] Regression Framework" ) AND '
+                   f'(created >= "{jira_date_format(self.start_date)}" AND created <="{jira_date_format(self.end_date)}") AND key > CGMDE-1')
+            issues = self.jira.get_jira_query_results(jql)
+            issues = sorted(issues, key=lambda x: getattr(x, 'key', x.get('key')))
+
+            issue_label_group = [
+                ['unplanned_changes', []], ['platform_bug', []], ['platform_backlog', []],
+                ['automation_backlog', []], ['automation_bug', []], ['ungrouped', []],
+            ]
+            issues_by_status = []
+            for issue in issues:
+                label_lst = issue['fields']['labels']
+                label_in_group = {str(label).lower() for label in label_lst} & {str(g[0]).lower() for g in issue_label_group}
+                if label_in_group:
+                    for label in label_in_group:
+                        for group in issue_label_group:
+                            if group[0] == label.lower():
+                                group[1].append(issue['key'])
+                else:
+                    ungrouped_idx = next(i for i, g in enumerate(issue_label_group) if g[0] == 'ungrouped')
+                    issue_label_group[ungrouped_idx][1].append(issue['key'])
+
+                issue_status = issue['fields']['status']['name']
+                existing = next((s for s in issues_by_status if s[0] == issue_status.lower()), None)
+                if existing:
+                    existing[1].append(issue['key'])
+                else:
+                    issues_by_status.append([issue_status.lower(), [issue['key']]])
+
+            # Reshape into [status, count, list, links]
+            for status in issues_by_status:
+                count = len(status[1])
+                keys = status[1]
+                status[1] = count
+                status.append(keys)
+                status.append(create_jira_link(keys) if keys else "")
+            all_issues = list({k for s in issues_by_status for k in s[2]})
+            all_count = sum(s[1] for s in issues_by_status)
+            all_link = create_jira_link(all_issues) if all_issues else ""
+            if issues_by_status:
+                issues_by_status.append(['All Issues', all_count, ', '.join(all_issues), all_link])
+
+            # Same reshape for issue_label_group
+            for group in issue_label_group:
+                count = len(group[1])
+                keys = group[1]
+                group[1] = count
+                group.append(keys)
+                group.append(create_jira_link(keys) if keys else "")
+            all_label_issues = list({k for g in issue_label_group for k in g[2]})
+            all_label_count = sum(g[1] for g in issue_label_group)
+            all_label_link = create_jira_link(all_label_issues) if all_label_issues else ""
+            if issue_label_group:
+                issue_label_group.append(['All Issues', all_label_count, ', '.join(all_label_issues), all_label_link])
+
+            # Convert issues_by_status entries to display shape: [status, count, list_str, links]
+            for s in issues_by_status:
+                if isinstance(s[2], list):
+                    s[2] = ', '.join(s[2])
+            for g in issue_label_group:
+                if isinstance(g[2], list):
+                    g[2] = ', '.join(g[2])
+
+            return issues, issues_by_status, issue_label_group
+
+        def _collect_stories_by_status(self) -> list:
+            jql = (f'issuetype = Story AND (component = Regression OR "Epic Name" = "Regression Framework" or '
+                   f'"Epic Name"  = "[Placeholder Epic][Backlog] Regression Framework" ) AND '
+                   f'(created >= "{jira_date_format(self.start_date)}" AND created <="{jira_date_format(self.end_date)}") AND key > CGMDE-1')
+            issues = self.jira.get_jira_query_results(jql)
+            issues = sorted(issues, key=lambda x: getattr(x, 'key', x.get('key')))
+
+            stories_by_status: list = []
+            for issue in issues:
+                issue_status = issue['fields']['status']['name']
+                existing = next((s for s in stories_by_status if s[0] == issue_status.lower()), None)
+                if existing:
+                    existing[1].append(issue['key'])
+                else:
+                    stories_by_status.append([issue_status.lower(), [issue['key']]])
+
+            for status in stories_by_status:
+                count = len(status[1])
+                keys = status[1]
+                status[1] = count
+                status.append(keys)
+                status.append(create_jira_link(keys) if keys else "")
+
+            if stories_by_status:
+                all_stories = list({k for s in stories_by_status for k in s[2]})
+                all_count = sum(s[1] for s in stories_by_status)
+                all_link = create_jira_link(all_stories) if all_stories else ""
+                stories_by_status.append(['All Stories', all_count, ', '.join(all_stories), all_link])
+
+            for s in stories_by_status:
+                if isinstance(s[2], list):
+                    s[2] = ', '.join(s[2])
+            return stories_by_status
+
+
+    # =============================================================================
+    # Phase 3: HtmlRenderer
+    # =============================================================================
+
+    class HtmlRenderer:
+        """Writes the HTML report from pre-computed DbData + JiraData."""
+
+        def __init__(self, fp, timestamp: str):
+            self.fp = fp
+            self.timestamp = timestamp
+            self.section_list: list = []
+            self._table_count = 0
+
+        # primitives -------------------------------------------------------------
+
+        def _table_number(self) -> int:
+            self._table_count += 1
+            return self._table_count
+
+        def _doc_heading(self, msg: str):
+            self.fp.write(f"<h1><p>{msg.title()}</p></h1>")
+
+        def _sec_heading(self, msg: str):
+            if msg != '':
+                self.section_list.append(msg)
+            self.fp.write(f"<h2><p>{to_title_case(msg)}</p></h2>")
+
+        def _tb_heading(self, msg: str):
+            self.fp.write(f"<h3><p><i>{to_title_case(msg)}</i></p></h3>")
+
+        def _write_p(self, msg: str):
+            self.fp.write(f"<p>{msg}</p>")
+
+        def _tb_title(self, msg: str):
+            self.fp.write(f"<h4><p>{msg.upper()}</p></h4>")
+
+        def _table(self, results, columns=None):
+            df = pd.DataFrame(results, columns=columns) if columns is not None else pd.DataFrame(results)
+            html_table = df.to_html(index=False)
+            html_table = re.sub(r'\[(.*?)\]', r'\1', html_table)
+            html_table = re.sub(r'\[\]', 'Null', html_table)
+            if '<th>Deliverables</th>' in html_table:
+                html_table = re.sub(r'CGMDE-?\d+', lambda m: self._tcid_to_jiraid(m.group(0)), html_table)
+            else:
+                html_table = re.sub(r'CGMDE-?\d+', lambda m: convert_to_link(m.group(0)), html_table)
+            html_table = html_table.replace('&lt;', '<').replace('&gt;', '>')
+            self.fp.write(f"""
+        <div style="width: 100%; overflow-x: auto;">
+            <table>
+                {html_table}
+            </table>
+        </div>
+        """)
+
+        def _table_no_jira_wrap(self, results, columns=None):
+            df = pd.DataFrame(results, columns=columns) if columns is not None else pd.DataFrame(results)
+            html_table = df.to_html(index=False)
+            html_table = re.sub(r'\[(.*?)\]', r'\1', html_table)
+            html_table = re.sub(r'\[\]', 'Null', html_table)
+            html_table = html_table.replace('&lt;', '<').replace('&gt;', '>')
+            self.fp.write(f"""
+        <div style="width: 100%; overflow-x: auto;">
+            <table>
+                {html_table}
+            </table>
+        </div>
+        """)
+
+        @staticmethod
+        def _tcid_to_jiraid(tracker_id: str) -> str:
+            if '-' not in tracker_id and tracker_id.startswith('CGMDE'):
+                return tracker_id[:5] + '-' + tracker_id[5:]
+            if not tracker_id.startswith('CGMDE'):
+                logger.error(f"Can not covert to link. Invalid tracker id: {tracker_id}")
+            return tracker_id
+
+        @staticmethod
+        def _build_issues_by_groups_rows(grouped: dict) -> list:
+            """One row per WF_MONITOR_LS sub-group in declaration order, then Un-Mapped, then totals."""
+            all_open: set = set()
+            all_closed: set = set()
+            rows = []
+
+            def row_for(deliverables, sub_group):
+                issues = grouped.get(deliverables, {}).get(sub_group, [])
+                open_keys = {i[0] for i in issues if len(i) > 1 and not i[1]}
+                closed_keys = {i[0] for i in issues if len(i) > 1 and i[1]}
+                all_open.update(open_keys)
+                all_closed.update(closed_keys)
+                open_link = create_jira_link(open_keys, "Open_Issues") if open_keys else ""
+                closed_link = create_jira_link(closed_keys, "Closed_Issues") if closed_keys else ""
+                # NOTE: original script used unstable set iteration order; v1 reference
+                # output is stable run-to-run only by accident. Match the behaviour by
+                # leaving keys unsorted to preserve maximum compatibility with the
+                # original script when running side-by-side. (Cell content equivalence
+                # with reference is verified via set comparison, not list comparison.)
+                return [deliverables, sub_group,
+                        ', '.join(open_keys), ', '.join(closed_keys),
+                        (open_link + ' ' + closed_link).strip()]
+
+            for wf in WF_MONITOR_LS:
+                rows.append(row_for(wf[3], wf[2]))
+            rows.append(row_for('Un-Mapped', 'Unknown'))
+            all_open_link = create_jira_link(list(all_open), "Open_Issues") if all_open else ""
+            all_closed_link = create_jira_link(list(all_closed), "Closed_Issues") if all_closed else ""
+            rows.append(['All Deliverables', 'All Sub Groups',
+                         ', '.join(all_open), ', '.join(all_closed),
+                         (all_open_link + ' ' + all_closed_link).strip()])
+            return rows
+
+        # page lifecycle ---------------------------------------------------------
+
+        def _start_page(self):
+            self.fp.write("<!DOCTYPE html>")
+            self.fp.write("<html>")
+            self.fp.write("<head>")
+            self.fp.write(f"<title>Regression Report {self.timestamp}</title>")
+            self.fp.write("<style>")
+            self.fp.write("""
+                @page {
+                    size: A4;
+                    margin: 10mm;
+                }
+                body {
+                    font-family: Arial, sans-serif;
+                }
+                table {
+                    width: 80%;
+                    border-collapse: collapse;
+                    margin-left: 0; /* Align the table to the left */
+                }
+                th, td {
+                    border: 1px solid #000;
+                    padding: 8px;
+                    text-align: left;
+                }
+                th:first-child, td:first-child {
+                    width: 25%;
+                }
+                th:not(:first-child), td:not(:first-child) {
+                    width: calc(75% / (100% - 25%));
+                }
+                p {
+                    margin: 0;
+                }
+                h2, h3, h4 {
+                    margin-bottom: 0;
+                }
+                """)
+            self.fp.write("</style>")
+            self.fp.write("</head>")
+            self.fp.write("<body>")
+
+        def _close_page(self):
+            self.fp.write("</body>")
+            self.fp.write("</html>")
+
+        # main entry -------------------------------------------------------------
+
+        def render(self, db: DbData, jira: JiraData):
+            logger.info("Phase 3: rendering HTML")
+            start_date, end_date = db.start_date, db.end_date
+            sd_fmt, ed_fmt = jira_date_format(start_date), jira_date_format(end_date)
+
+            self._start_page()
+            self._doc_heading(f"Regression report for the period of {sd_fmt} to {ed_fmt}")
+            self._write_p(f'''<i>&emsp;
+            This comprehensive report provides an in-depth analysis of regression testing conducted for various test cases (TCs) from {sd_fmt} to {ed_fmt}.<br>
+            &emsp;The report is divided into several sections, each focusing on different aspects of the regression testing process.<br>
+            &emsp;Below is the list of different sections in this report:
+            </i>''')
+            self.fp.write("<ol id='section-list'></ol>")
+
+            # Section: Historic TC count
+            self._sec_heading('Historic Test Case Count.')
+            self._write_p(f'''<i> &emsp;
+            This section provides a historical overview of average number of TCs executed during {sd_fmt} - {ed_fmt} and for the previous {AVG_STAT_COUNT} cycle(s). </i>''')
+            self._tb_heading(f'Table {self._table_number()}: Test Case Count By Deliverables (Historical View)')
+            self._table(db.hist_execution_stats[1:], columns=db.hist_execution_stats[0])
+
+            # Section: Per-sub-group TC count
+            self._sec_heading(f'Test Case Count by each sub-group for the period of {sd_fmt} to {ed_fmt}.')
+            self._write_p(f'''<i> &emsp;
+            This section provides a detailed breakdown of the test case count by each sub-group for the period of {sd_fmt} to {ed_fmt} and for the previous {AVG_STAT_COUNT} cycle(s).
+            Each TC count number is hyperlinked to the list of unique TCs executed.
+            </i>''')
+            self._tb_heading(f'Table {self._table_number()}: Test Case Count By Sub-Group')
+            self._table(db.breakdown_tc_count, columns=['Deliverables', 'Sub-Group', 'TC Count'])
+
+            # Section: Execution Summary
+            self._sec_heading(f'Execution Summary for the period of {sd_fmt} to {ed_fmt}')
+            self._write_p('''<i> &emsp;
+            This section provides the execution count for each group. It includes details such as the total number of test cases executed, the total number of test cases passed, and the fail percentage.
+            </i>''')
+            self._tb_heading(f'Table {self._table_number()}: Deliverables Success Rate')
+            self._write_p('''<i> &emsp;
+            Next table provides further breakdown list of each group.<br><b>Note: </b>Links in below table will display the list of unique TCs from all executions.
+            </i>''')
+            self._table(db.execution_stats,
+                        columns=['Deliverables', 'Total TC Execution Count', 'Total Pass TC Execution Count', 'Pass %'])
+
+            self._tb_heading(f'Table {self._table_number()}: Sub Groups in Deliverables')
+            self._write_p('''<i> &emsp;
+            Detailed breakdown of each Deliverables.
+            </i>''')
+            self._table(db.reg_summary_data,
+                        columns=['Deliverables', 'Sub Group Name', 'Total TC Execution Count', 'Failed TC Execution Count', 'Fail %'])
+
+            # Section: All Open + Closed-during-period (Issues By Groups)
+            logger.info("Mapping All open issues to the respective workflow")
+            self._sec_heading('Regression Issues by Workflow Group (Open & Closed).')
+            self._write_p('''<i> &emsp;
+            This subsection categorizes all the regression issues that were open when this report was generated, along with issues that were closed during the report generation period. These issues are grouped into sub-categories based on workflow groups.
+            </i>''')
+            if not jira.all_open_grouped:
+                self._tb_title('No open issues found')
+            else:
+                data = self._build_issues_by_groups_rows(jira.all_open_grouped)
+                df = pd.DataFrame(data, columns=['Deliverables', 'Sub Group Name', 'Open Issues', 'Closed Issues', 'JIRA Links'])
+                self.fp.write("<br><b>Issues By Groups</b><br>")
+                self.fp.write(df.to_html(index=False, escape=False))
+
+            # Section: Per-period defects
+            logger.info("Getting Issues and Stories raised in the given period")
+            self._sec_heading(f'Regression issues By Status and Category, Raised between {sd_fmt} AND {ed_fmt}')
+            self._write_p('''<i> &emsp;
+            This subsection categorizes all the regression issues raised in the given period by their current status, and they are grouped into sub-category.
+            </i>''')
+
+            if not jira.issues_by_status:
+                self._tb_title('No issues found')
+            else:
+                self._tb_title('Issues by Status')
+                self._table_no_jira_wrap(jira.issues_by_status,
+                                         columns=['Issue Status', 'Issue Count', 'Issue List', 'JIRA Links'])
+
+            if jira.issue_label_group:
+                self._tb_title('Issues by Category')
+                self._table_no_jira_wrap(jira.issue_label_group,
+                                         columns=['Category_Name', 'Issue Count', 'Issue List', 'JIRA Links'])
+
+            # Per-period: Issues By Groups
+            data = self._build_issues_by_groups_rows(jira.btwn_issues_grouped)
+            df = pd.DataFrame(data, columns=['Deliverables', 'Sub Group Name', 'Open Issues', 'Closed Issues', 'JIRA Links'])
+            self.fp.write("<br><b>Issues By Groups</b><br>")
+            self.fp.write(df.to_html(index=False, escape=False))
+
+            # Section: Stories raised in period
+            self._sec_heading(f'Story Ticket(s) raised between {sd_fmt} AND {ed_fmt}')
+            self._write_p('''<i> &emsp;
+            This section lists all stories related to regression testing in automation framework.
+            </i>''')
+            if not jira.stories_by_status:
+                self._tb_title('No stories found')
+            else:
+                self._tb_title('Stories by Status')
+                self._table_no_jira_wrap(jira.stories_by_status,
+                                         columns=['Story Status', 'Story Count', 'Story List', 'JIRA Links'])
+
+            # Section: Current TC coverage
+            self._sec_heading('')
+            self._sec_heading('')
+            self._write_p('<hr>')
+            self._write_p('<hr>')
+            self._sec_heading('')
+            self._sec_heading('')
+
+            self._sec_heading(f'Test Case Coverage as on {self.timestamp}')
+            self._write_p('''<i> &emsp;
+            This section provides an overview of the regression test cases at the time of the report generation.
+            </i>''')
+            self._table(db.highlevel_grouping_stats,
+                        columns=['Deliverables', 'TC Count', 'Daily Monitored TC Count', 'TCs Not Monitored', 'JIRA Links'])
+
+            self._tb_heading('Breakdown View')
+            self._table(db.breakdown_view_df, columns=db.breakdown_view_df.columns.tolist())
+
+            self._close_page()
+
+        def finalize_section_list(self, file_name: str):
+            """Replace the placeholder <ol id='section-list'></ol> with the populated list."""
+            with open(file_name, 'r+') as f:
+                content = f.read()
+                f.seek(0)
+                f.write(content.replace(
+                    "<ol id='section-list'></ol>",
+                    "<ol id='section-list'>" + "".join(f"<li>{s}</li>" for s in self.section_list) + "</ol>",
+                ))
+
+
+    # =============================================================================
+    # Orchestrator
+    # =============================================================================
+
+    DEFAULT_S3_REPORT_PATH = 'temp/regression_stats/'
+
+    def upload_report_to_s3(report_name: str, s3_path: Optional[str] = None) -> bool:
+        try:
+            s3_utils = S3Utils()
+            s3_utils.init_default_s3_storage()
+        except Exception as e:
+            logger.error(f"Failed to initialize default S3 storage: {e}")
+            return False
+        path_prefix = (s3_path or DEFAULT_S3_REPORT_PATH).strip().strip('/')
+        s3_key = f'{path_prefix}/{report_name}' if path_prefix else report_name
+        try:
+            s3_utils.upload_file_to_s3(report_name, s3_key)
+            logger.info(f"Report {report_name} uploaded successfully to S3 at {s3_key}.")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to upload report {report_name} to S3: {e}")
+            return False
+
+
+    def _run_report(start_date: Optional[str], end_date: Optional[str], s3_path: Optional[str] = None) -> str:
+        if start_date is None or end_date is None:
+            now = datetime.now()
+            last_day = calendar.monthrange(now.year, now.month)[1]
+            start_date = now.strftime('%Y%m01')
+            end_date = now.strftime(f'%Y%m{last_day:02d}')
+        file_name = f'report_{start_date}_{end_date}_{datetime.now().strftime("%Y%m%d%H%S")}.html'
+        timestamp = get_timestamp()
+
+        aurora = AuroraUtils()
+        if not aurora.aurora_engine:
+            aurora.init_aurora_engine()
+        if not aurora.aurora_engine:
+            logger.error("Aurora engine is not initialized.")
+            raise SystemExit(1)
+
+        jira_client = DualJiraClient()
+        if not jira_client.server:
+            logger.error("Neither old nor new JIRA systems are available.")
+            raise SystemExit(1)
+
+        collector = DataCollector(start_date, end_date, aurora, jira_client)
+        db_data = collector.collect_db()
+        jira_data = collector.collect_jira()
+
+        with open(file_name, 'w') as fp:
+            renderer = HtmlRenderer(fp, timestamp)
+            renderer.render(db_data, jira_data)
+        renderer.finalize_section_list(file_name)
+        logger.info(f"HTML report generated and saved as '{file_name}'")
+        upload_report_to_s3(file_name, s3_path)
+        return file_name
+
+
+    # =============================================================================
+    # Bottom-of-file constants and entry point (per user spec — keep verbatim)
+    # =============================================================================
+
+    AURORA_USERNAME =           'postgres'
+    AURORA_PORT =               '3306'
+    AURORA_DBNAME =             'postgres'
+    AURORA_PASSWORD =           os.environ.get('AURORA_PASSWORD')
+    AURORA_ENDPOINT =           os.environ.get('AURORA_ENDPOINT')
+    INGESTION_API_ENDPOINT  =   os.environ.get('INGESTION_API_ENDPOINT')
+    AWS_REGION  =               os.environ.get('AWS_REGION')
+    S3_BUC  =                   os.environ.get('S3_BUC')
+    JIRA_SERVER =               os.environ.get('JIRA_SERVER')
+    JIRA_USERNAME =             os.environ.get('JIRA_USERNAME','DEFAULT_USER')
+    JIRA_PASSWORD =             os.environ.get('JIRA_PASSWORD','DEFAULT_PASSWORD')
+    PROJECT =                   'CGMDE'
+    REPO =                      'everest-helm-apps'
+    BRANCH =                    'non'
+
+    if __name__ == "__main__":
+        parser = argparse.ArgumentParser(description='Generate regression report')
+        parser.add_argument('--start_date', type=str, help='Start date in YYYYMMDD format')
+        parser.add_argument('--end_date', type=str, help='End date in YYYYMMDD format')
+        parser.add_argument('--s3_path', type=str, default=None,
+                            help=f"S3 key prefix for the uploaded report (default: '{DEFAULT_S3_REPORT_PATH}')")
+        args = parser.parse_args()
+        start_date = args.start_date if args.start_date else None
+        end_date = args.end_date if args.end_date else None
+        s3_path = args.s3_path if args.s3_path else None
+        _run_report(start_date, end_date, s3_path)

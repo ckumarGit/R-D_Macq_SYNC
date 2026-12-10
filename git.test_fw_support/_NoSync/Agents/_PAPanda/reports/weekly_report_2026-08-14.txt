@@ -1,0 +1,23 @@
+DF Squad Weekly Report - Week Ending 14 Aug 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  CLS highlights:
+    - CLS reboot journey retrospected: regression is now stable with 15/15 TC pass at reduced POD count, marking a successful enablement milestone.
+    - RLS policy attachment enhancement PR reviewed with feedback shared; updated code subsequently reviewed, merged, and regression is progressing with 15/15 TC pass.
+    - CLS defect retro feedback incorporated — defects grouped into structured buckets; continuation meeting held on 13 Aug to progress the analysis.
+    - Early heads-up: consistent TC failures observed over the weekend in CGMDE-38981 and CGMDE-40582; two new defects raised. Suspected cause is leftover stale RLS policies from the policy attachment enhancement — investigation is in progress.
+
+  ---
+  Additional / Side tasks:
+    - Investigation Skill scoping meeting continued; MoM agreed to build a new project-specific skill (main agent only, no QA agent) with embedded project knowledge and precise prompts. Skill will raise a Jira defect with a first-best root cause analysis on regression workflow failures; human review will classify incorrect analyses into categories (e.g. missing context, excess context, imprecise prompt) to drive iterative improvement. Fix suggestion is explicitly out of scope.
+    - IGD test scripts reviewed prior to committing to everest-helm-apps; scripts require alignment with test framework standards and linter compliance before merge, as initial delivery was optimised for speed rather than framework adherence.
+
+  ---
+  Week summary: A productive week highlighted by CLS regression stability at 15/15 TC pass and concurrent progress on defect analysis, investigation skill scoping, and IGD script quality uplift ahead of everest-helm-apps integration.
+
+  Regards,

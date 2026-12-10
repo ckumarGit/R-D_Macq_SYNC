@@ -1,0 +1,14 @@
+[
+  {
+    "id": "gpt-5.4-mini",
+    "name": "GPT-5.4 mini",
+    "billing": {
+      "token_prices": {
+        "default": {
+          "input_price": 75,
+          "output_price": 450
+        }
+      }
+    }
+  }
+]

@@ -1,0 +1,27 @@
+DF Squad Weekly Report - Week Ending July 17, 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  CLS
+    - 13 of 20 test cases passing; 1 false positive resolved within the current passing set
+    - 1 test case identified as silently passing previously is now correctly failing; debug and TC update in progress
+    - 3 test cases dependent on platform load under investigation to determine correct timer logic for assertion validation
+    - 4 test cases covering combined RLS-CLS configurations deferred from this week's debugging scope
+    - New capability added to capture platform RLS-CLS pod logs aligned to TC execution timeframe as supporting evidence
+    - Current status at 13/20 matches the Feb 2026 baseline when CLS execution was last stable prior to non-deployed workflow cleanup
+
+  Snapshot
+    - Parameterisation implementation complete and ready for deployment
+
+  ---
+  Additional / Side tasks:
+    - Reviewed consistency and value-add of the investigation skill for regression monitoring and defect raising; additional evidence requested to substantiate fix conclusions drawn from investigations
+
+  ---
+  Week summary: CLS advances to 13/20 with targeted fixes and new pod log capture capability, while Snapshot parameterisation reaches deployment readiness and the investigation skill undergoes evidence standard review.
+
+  Regards,

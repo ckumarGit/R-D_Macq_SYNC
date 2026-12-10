@@ -1,0 +1,5 @@
+# Start Claude Code through npx.
+# Commands used:
+#   npx @anthropic-ai/claude-code   # run Claude Code without a global install
+
+npx @anthropic-ai/claude-code

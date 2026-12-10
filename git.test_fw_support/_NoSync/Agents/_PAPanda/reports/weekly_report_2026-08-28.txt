@@ -1,0 +1,28 @@
+DF Squad Weekly Report - Week Ending 28 Aug 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  CLS highlights:
+    - TC 40582 failures, which had been occurring consistently, were investigated and root-caused as two distinct patterns: an existing issue where policy was not attached in time, and a newly identified pattern (CGMDATAT-3590) where users cannot access records even after policy attachment due to a platform delay in policy taking effect.
+    - A debug workflow that skips the cleanup process has been set up to support future CLS investigations, enabling post-execution analysis without losing state.
+
+  RLS highlights:
+    - CGMDE-38981 intermittent failures were further analysed building on Manish's initial investigation; the root cause was confirmed as platform delay in applying RLS policy, with evidence gathered and CGMDATAT-3503 updated accordingly.
+    - CGMDATAT-3531 completed three review cycles — code review and feedback provided on 25 Aug, followed by a PR review iteration on 26 Aug, with the PR reviewed and merged on 27 Aug.
+    - CGMDATAT-3530 received a third walkthrough session with Malkit to clarify requirements, resolve doubts, and establish a clear definition of done.
+    - RLS and CLS regression failures this week were linked to existing issues; Jira cleanup performed in collaboration with Noella and Manish to ensure accurate tracking.
+    - Next tickets for Rupesh were scoped and walked through to maintain development momentum.
+
+  ---
+  Additional / Side tasks:
+    - Two-session demo with Noella, Komal, Poonam and Jim covering AI-based TC Generation tooling developed previously; continuation scheduled for next week.
+    - Short week due to sick leave on Monday.
+
+  ---
+  Week summary: The week balanced active defect investigation across CLS and RLS — identifying a new platform-delay failure pattern in CLS and confirming the RLS policy propagation root cause — alongside completing the CGMDATAT-3531 merge cycle and advancing AI TC Generation discussions.
+
+  Regards,

@@ -1,0 +1,87 @@
+Environment setup for redshift_validated_late_binding_views.py (evn)
+
+Legend:  [COMMAND] = copy and run it.   [INFO] = explanation only, do not run.
+
+[INFO] How it works
+  1. Run SECTION 1 on the EC2 host. It reads the editable list of variables, fetches
+     each value, and prints one "export NAME=value" line per list entry.
+  2. Paste that printed output (SECTION 2) into the pod shell.
+  3. Run the script in the pod.
+  The export lines in SECTION 2 are built from the list in SECTION 1, so adding or
+  removing a list entry changes SECTION 2 automatically.
+
+[INFO] Assumptions, not verified from the supplied files
+  - The EC2 host has kubectl access to the cluster.
+  - Secrets live in namespace "auth" (the workflow template's namespace).
+  - A secret or configmap key name contains no dots (kubectl jsonpath limitation).
+
+======================================================================
+SECTION 1 - run on EC2
+======================================================================
+
+[INFO] The list is the only part you normally edit. One entry per line, format:
+         'NAME=SOURCE'
+       SOURCE is one of:
+         literal:VALUE                     use VALUE as given
+         secret:NAMESPACE/SECRET/KEY       read the key of a Kubernetes secret (base64-decoded)
+         configmap:NAMESPACE/NAME/KEY      read the key of a Kubernetes configmap
+       To add a variable, add a line. To remove one, delete its line.
+       A failure on any entry prints an ERROR to stderr and no export lines at all.
+
+[INFO] What the current list means
+         REDSHIFT_USERNAME   literal "redshift"                       (template value)
+         REDSHIFT_PASSWORD   secret redshift-user, key password        (template value; the only fetched one)
+         REDSHIFT_ENDPOINT   literal, the evn host you supplied
+         REDSHIFT_PORT       literal 5439                              (template value)
+         REDSHIFT_DBNAME     literal "main"                            (template value)
+         ENVIRONMENT_NAME    literal "evn"                             (template value)
+
+[COMMAND] Section 1 (copy everything between the lines, paste as one block)
+----------------------------------------------------------------------
+(
+LIST=(
+  'REDSHIFT_USERNAME=literal:redshift'
+  'REDSHIFT_PASSWORD=secret:auth/redshift-user/password'
+  'REDSHIFT_ENDPOINT=literal:redshift.evn.redshift.syd.quasar.non.s1.macquarie.com'
+  'REDSHIFT_PORT=literal:5439'
+  'REDSHIFT_DBNAME=literal:main'
+  'ENVIRONMENT_NAME=literal:evn'
+)
+OUT=''
+for ITEM in "${LIST[@]}"; do
+  NAME=${ITEM%%=*}; SPEC=${ITEM#*=}; KIND=${SPEC%%:*}; ARG=${SPEC#*:}
+  case $KIND in
+    literal) VAL=$ARG ;;
+    secret|configmap)
+      IFS=/ read -r NS OBJ KEY <<< "$ARG"
+      VAL=$(kubectl -n "$NS" get "$KIND" "$OBJ" -o "jsonpath={.data.$KEY}") || VAL=''
+      [ "$KIND" = secret ] && VAL=$(printf '%s' "$VAL" | base64 -d) ;;
+    *) echo "ERROR: $NAME has unknown source kind '$KIND'" >&2; exit 1 ;;
+  esac
+  [ -n "$VAL" ] || { echo "ERROR: empty or unreadable value for $NAME ($SPEC)" >&2; exit 1; }
+  OUT+=$(printf 'export %s=%q' "$NAME" "$VAL")$'\n'
+done
+printf '%s' "$OUT"
+)
+----------------------------------------------------------------------
+
+======================================================================
+SECTION 2 - run in the pod
+======================================================================
+
+[INFO] Section 2 is not typed by hand. It is the output of Section 1: one export line
+       per list entry, in list order. With the current list, the output looks like this
+       (the real output has the actual password in place of <password>):
+
+         export REDSHIFT_USERNAME=redshift
+         export REDSHIFT_PASSWORD=<password>
+         export REDSHIFT_ENDPOINT=redshift.evn.redshift.syd.quasar.non.s1.macquarie.com
+         export REDSHIFT_PORT=5439
+         export REDSHIFT_DBNAME=main
+         export ENVIRONMENT_NAME=evn
+
+[COMMAND] In the pod: paste the export lines printed by Section 1, then run:
+python3 redshift_validated_late_binding_views.py
+
+[INFO] The printed output contains the password in plain text. It shows in the
+       terminal and scrollback of both the EC2 host and the pod.

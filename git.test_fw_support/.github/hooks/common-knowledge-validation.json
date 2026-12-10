@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|create_file|replace_string_in_file",
+        "type": "command",
+        "command": "python3 .github/scripts/validate-common-knowledge.py",
+        "timeout": 300
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__atlassian-rovo__getJiraIssue",
+      "mcp__atlassian-rovo__addCommentToJiraIssue",
+      "mcp__atlassian-rovo__editJiraIssue",
+      "mcp__plugin_atlassian_atlassian__getJiraIssue",
+      "mcp__atlassian-rovo__createJiraIssue",
+      "mcp__atlassian-rovo__getJiraProjectIssueTypesMetadata",
+      "mcp__atlassian-rovo__searchJiraIssuesUsingJql",
+      "mcp__atlassian-rovo__getAccessibleAtlassianResources",
+      "mcp__atlassian-rovo__fetch",
+      "mcp__atlassian-rovo__atlassianUserInfo"
+    ]
+  },
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "atlassian-rovo"
+  ]
+}

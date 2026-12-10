@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: testset-chai-runner-regression-stat
+  namespace: auth
+  labels:
+    app.kubernetes.io/instance: argo-events
+spec:
+  schedule: "0 5 1 * *"
+  timezone: Australia/Sydney
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 0
+  workflowSpec:
+    podGC:
+      strategy: OnPodCompletion
+    activeDeadlineSeconds: 14400
+    arguments:
+      parameters:
+        - name: start_date
+          value: ""
+        - name: end_date
+          value: ""
+        - name: s3_path
+          value: "test/regression_stats/"
+    workflowTemplateRef:
+      name: testset-chai-v2-runner-regression-stat

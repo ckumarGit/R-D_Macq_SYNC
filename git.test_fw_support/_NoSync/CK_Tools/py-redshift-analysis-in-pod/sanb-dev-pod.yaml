@@ -1,0 +1,34 @@
+# Interactive pod for running redshift_validated_late_binding_views.py
+# Image: the redshiftloader image used by the everest-cls-mapping-tmp-view-report workflow template.
+# Apply:   kubectl apply -f sanb-dev-pod.yaml
+# Enter:   kubectl -n auth exec -it sanb-dev -- bash
+# Remove:  kubectl -n auth delete pod sanb-dev
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sanb-dev
+  namespace: auth
+spec:
+  restartPolicy: Never
+  containers:
+    - name: sanb-dev
+      image: 842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/redshiftloader:0.0.127
+      # Installs vim and git at start (needs root and outbound apt access), then idles.
+      # ';' after the install keeps the pod alive if apt fails; check the pod log for the result.
+      command: ['sh', '-c', 'export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get install -y vim git; echo "apt install exit: $?"; sleep infinity']
+      envFrom:
+      - configMapRef:
+          name: privproxy-config
+      - configMapRef:
+          name: approle-config
+      # Proxy for apt-get (same values as the sanb pod). Explicit env entries take
+      # precedence over envFrom, so apt works even if privproxy-config lacks these names.
+      env:
+      - name: HTTPS_PROXY
+        value: "http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128"
+      - name: HTTP_PROXY
+        value: "http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128"
+      - name: https_proxy
+        value: "http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128"
+      - name: http_proxy
+        value: "http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128"

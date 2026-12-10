@@ -1,0 +1,7 @@
+# Exemptions for chai-drift-check.py check (b). One entry per line: <repo-relative path> | <phrase> | <reason>
+# All three fields are required; the phrase must be listed in removed-wording.txt; an entry that matches nothing is a finding.
+CLAUDE.md | /workspace/test_workdir | bridge rule names the old path so an agent can map it to /oneDriveWorkDir (CLAUDE.md "Skills with old paths")
+.github/common-knowledge/claude-delegation/cost-log.md | /workspace/test_workdir | dated log of past delegations, history rows
+.github/common-knowledge/project-knowledge/cls-tmp-view-report/README.md | /workspace/test_workdir | records the old work folder that no longer exists (dated 2026-12-08)
+.github/common-knowledge/test-tools-registry/registry.json | DF Agent | registry mirrors the purpose line of a test_tools file and stores no edited text
+.github/common-knowledge/working-practices/durable-markdown-archival.md | /workspace/test_workdir | records the removed old archive utility and its old location (dated 2026-12-08)

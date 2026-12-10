@@ -1,0 +1,3190 @@
+---
+# Source: argo-events/templates/ck/cls_mapping_tmp_view_report.yaml
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: cls-mapping-tmp-view-report-py
+  namespace: auth
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true
+data:
+  cls_mapping_tmp_view_report.py: |
+    #!/usr/bin/python3
+    """CLS temporary-view report and Liquibase SQL generator (Option 1, revision 12).
+
+    Purpose:
+        Find every Redshift schema whose name ends in _validated and every view in it,
+        find the views that can safely stop joining their _tts table, explain every
+        inclusion and exclusion, and write:
+          * an HTML run report (Part A for the Confluence page, Part B evidence),
+          * two CSV files (schema inventory and per-view selection),
+          * Liquibase-ready SQL files, Current/ (exact current definitions) and
+            Proposed/ (the rewrite), in the same view order.
+
+        The workflow never changes a database. Every statement is a SELECT or SHOW.
+        The SQL it writes to files is only text. It reads Redshift only: there is no
+        Aurora connection and no mapping table.
+
+    Run order:
+        1. Parse and validate the CLI parameters (exit 2 before any connection).
+        2. Check the REDSHIFT_ environment variables and ENVIRONMENT_NAME, install the
+           SIGTERM handler, open the Redshift connection, run SELECT 1, read identity.
+        3. S1 (schemas) and V1 (views) discover the inventory; include_views entries
+           are resolved against the catalog.
+        4. First selection pass by names only (parameters, built-in rules, blanket
+           exclusion). It decides which views still need to be evaluated.
+        5. A1 (access), R3 (definitions) and R4 (objects the definitions read) for
+           those views, structure checks and a second selection pass.
+        6. R3C/R3A (current columns) and R5 (source plat_batch_id types), the
+           column-shape check, final selection, file generation, report and CSV
+           files. Exit 0.
+
+    Exit codes: 0 done (also when nothing is selected), 1 a missing environment
+    variable, a wrong ENVIRONMENT_NAME, a connection or query error or a failed
+    file-order check, 2 invalid parameters.
+
+    Deviation D1:
+        By explicit instruction this script imports nothing from test_tools or
+        testset_lib; all connection code is local.
+    """
+    import collections
+    import contextlib
+    import datetime
+    import html
+    import logging
+    import os
+    import re
+    import signal
+    import sys
+    import time
+    import types
+
+    import click
+    import pandas as pd
+    from sqlalchemy import __version__ as SQLALCHEMY_VERSION
+    from sqlalchemy import create_engine, exc, text
+    from sqlalchemy.engine import URL
+
+    try:
+        # SQLAlchemy 2.x needs the Redshift dialect for Redshift: the generic
+        # postgresql dialect sends "show standard_conforming_strings", which
+        # Redshift rejects. The redshiftloader image installs sqlalchemy-redshift.
+        import sqlalchemy_redshift  # noqa: F401  # pylint: disable=unused-import
+        HAS_REDSHIFT_DIALECT = True
+    except ImportError:
+        HAS_REDSHIFT_DIALECT = False
+
+    LOG = logging.getLogger("cls_mapping_tmp_view_report")
+
+    # ---------------------------------------------------------------------------
+    # Constants
+    # ---------------------------------------------------------------------------
+    DEFAULT_OUTPUT_DIR = "/tmp/report"
+    HTML_FILE_NAME = "cls_mapping_tmp_view_report.html"
+    INVENTORY_CSV_FILE_NAME = "schema_inventory.csv"
+    INVENTORY_CSV_COLUMNS = (
+        "table", "schema_name", "readable_by_run_user", "views_found", "views_named_like_vw_tmp",
+        "views_added_by_include_views", "role", "entry", "source", "kind", "schemas_matched",
+        "views_matched", "views_included", "views_excluded", "excluded_reasons", "entries_not_found",
+    )
+    SELECTION_CSV_FILE_NAME = "redshift_selection.csv"
+    CURRENT_DIR_NAME = "Current"
+    PROPOSED_DIR_NAME = "Proposed"
+
+    ENV_PREFIXES = ("REDSHIFT",)
+    ENV_SUFFIXES = ("USERNAME", "PASSWORD", "ENDPOINT", "PORT", "DBNAME")
+    REQUIRED_ENV_VARS = tuple(
+        f"{env_prefix}_{env_suffix}"
+        for env_prefix in ENV_PREFIXES
+        for env_suffix in ENV_SUFFIXES
+    )
+    PASSWORD_ENV_VARS = ("REDSHIFT_PASSWORD",)
+    ENVIRONMENT_VAR = "ENVIRONMENT_NAME"
+    DB_DRIVER_NAME = "postgresql"
+    REDSHIFT_DRIVER_NAME = "redshift+psycopg2"
+    UNKNOWN_TEXT = "unknown"
+
+    ENV_ORDER = ("evn", "evt", "evp")
+    ENV_INFO = types.MappingProxyType({
+        "evn": ("evn (non-prod)", "non"),
+        "evt": ("evt (pre-prod)", "preprod"),
+        "evp": ("evp (prod)", "prod"),
+    })
+    PENDING = "Pending: run after promotion."
+    NOT_APPLICABLE = "Not applicable"
+    TEMPLATE_VERSION_TEXT = "TMP View Remediation Proposal, template version 2"
+
+    VALIDATED_SUFFIX = "_validated"
+    PARAM_NAMES = (
+        "include_schemas", "exclude_schemas", "include_views", "exclude_views",
+    )
+
+    # Built-in lists (initially empty). User parameters rank above them.
+    HARDCODED_INCLUDE_SCHEMAS = ()  # e.g. ("src_eip_validated", "src_3d*_validated")
+    HARDCODED_EXCLUDE_SCHEMAS = ()  # e.g. ("src_saf_sapphire_sit_rls_validated",)
+    HARDCODED_INCLUDE_VIEWS = ()    # e.g. ("src_eip_validated.vw_security_tmp",)
+    HARDCODED_EXCLUDE_VIEWS = ()    # e.g. ("src_futures_exchange_validated.vw_exchange_margin_data_tmp",); ("*.*",) is a built-in blanket exclusion
+    SCHEMA_EXCLUDE_MARKERS = ("dilo2", "dilo3", "steel_thread")  # substring, case-insensitive
+
+    MAX_VIEWS_PER_FILE = 50
+    FILE_HEADER_DESCRIPTION = "Remove the _tts LEFT JOIN from validated temporary views"
+
+    # The Redshift LIMIT 0 driver metadata check is unproven until an evn run shows
+    # it works. While False, every result is reported as "Not proven".
+    LIMIT0_CHECK_PROVEN = False
+    LIMIT0_UNPROVEN_TEXT = (
+        "Not proven: this check has not yet been shown to work on evn"
+    )
+
+    VW_TMP_PATTERN = re.compile(r"vw_.+_tmp", re.IGNORECASE | re.DOTALL)
+    BLANKET_ENTRY = "*.*"
+    SYSTEM_SCHEMA_PREFIX = "pg_"
+    SYSTEM_SCHEMA_NAME = "information_schema"
+    BATCH_SIZE = 500
+    ROLE_ADDED = "added by include_views"
+    ROLE_DISCOVERED = "discovered"
+    ROLE_NOT_FOUND = "exact entry, not found"
+
+    STATUS_PRESENT = "PRESENT_WITH_ACCESS"
+    STATUS_NO_ACCESS = "PRESENT_NO_ACCESS"
+    STATUS_NOT_FOUND = "NOT_FOUND"
+    STATUS_NO_SCHEMA = "SCHEMA_NOT_FOUND"
+    STATUS_NO_SCHEMA_ACCESS = "NO_SCHEMA_ACCESS"
+    STATUS_AMBIGUOUS = "AMBIGUOUS_CASE"
+
+    OUTCOME_INCLUDED = "Included"
+    OUTCOME_EXPLICIT = "Included by User"
+    OUTCOME_EXCLUDED = "Excluded"
+
+    # ---------------------------------------------------------------------------
+    # One exclusion vocabulary, shared by the page template and the run report.
+    # (reason name, what it means, codes[, which include entry overrides it])
+    # ---------------------------------------------------------------------------
+    NOT_OVERRIDABLE = (
+        ("Not found or no access",
+         "The schema or view does not exist, the run user cannot read it, or the name is ambiguous by case: two objects whose names differ only in upper/lower case, so the workflow cannot tell which one is meant.",
+         ["NOT_FOUND", "SCHEMA_NOT_FOUND", "NO_SCHEMA_ACCESS", "PRESENT_NO_ACCESS", "AMBIGUOUS_CASE"]),
+        ("Excluded by an exclude_views entry",
+         "A user exclude_views entry matches the view. It applies even when an include_views entry also matches, because at the same level an exclude wins. The one exception is the blanket entry *.*: an include_views entry overrides it (see \"The blanket exclusion\").",
+         ["USER_EXCLUDE_VIEW"]),
+        ("No join, nothing to remediate",
+         "The view has no LEFT JOIN, for example it already reads one validated table directly.",
+         ["NO_LEFT_JOIN", "ALREADY_DIRECT"]),
+        ("Custom logic",
+         "The body does not start with SELECT (for example a WITH de-duplication step), or it has more than one source plus one LEFT JOIN, a sub-query, UNION, WHERE, GROUP BY, ORDER BY, DISTINCT or LIMIT.",
+         ["BODY_NOT_PLAIN_SELECT", "JOIN_SHAPE"]),
+        ("Cannot be rewritten safely",
+         "One of the cases listed under \"What blocks a safe rewrite\".",
+         ["DEFINITION_UNAVAILABLE", "PARSE_FAILED", "SOURCE_NOT_FOUND", "OTHER_TTS_COLUMN", "COLUMN_TYPE_UNKNOWN"]),
+        ("Column check failed",
+         "The proposed SQL would not return exactly the current columns (count, order, names and types), or this could not be confirmed.",
+         ["SHAPE_COUNT_DIFFERS", "SHAPE_NAME_DIFFERS", "SHAPE_TYPE_DIFFERS", "SHAPE_UNVERIFIED"]),
+    )
+    OVERRIDABLE = (
+        ("Excluded by a schema entry or built-in rule",
+         "A user exclude_schemas entry, a built-in exclude list, or a schema name containing dilo2, dilo3 or steel_thread.",
+         ["USER_EXCLUDE_SCHEMA", "HARDCODED_EXCLUDE_VIEW", "HARDCODED_EXCLUDE_SCHEMA", "HARDCODED_EXCLUDE_ALL", "SCHEMA_MARKER"],
+         "include_views. include_schemas also overrides the built-in rules, but not an exclude_schemas entry or the blanket exclusion."),
+        ("Outside the validated layer",
+         "The view's schema, or the schema it reads from, does not end in _validated.",
+         ["SCHEMA_NOT_VALIDATED", "SOURCE_NOT_VALIDATED"], "include_views only"),
+        ("Source is not a plain table",
+         "The view reads a temporary (_tmp) table, a snapshot, or another view instead of a validated table.",
+         ["SOURCE_TMP_TABLE", "SNAPSHOT_SOURCE", "SOURCE_IS_VIEW"], "include_views only"),
+        ("Differs from the standard pattern",
+         "The joined table is not the matching _tts table, the join condition is not the standard one, WITH NO SCHEMA BINDING is missing, the names do not follow vw_&lt;table&gt;_tmp, or the body is wrapped in brackets.",
+         ["JOIN_NOT_TTS_TABLE", "JOIN_CONDITION", "NO_SCHEMA_BINDING_MISSING", "NAME_MISMATCH", "BODY_WRAPPED_IN_BRACKETS"], "include_views only"),
+    )
+    REASONS = [reason[0] for reason in NOT_OVERRIDABLE] + [reason[0] for reason in OVERRIDABLE]
+    CODE_NAME = types.MappingProxyType({
+        **{code: reason[0] for reason in NOT_OVERRIDABLE + OVERRIDABLE for code in reason[2]},
+        # The blanket entry *.* in a user exclude_views is shown under "Excluded by an
+        # exclude_views entry" but, unlike USER_EXCLUDE_VIEW, an include_views entry
+        # can override it (design section 5.3).
+        "USER_EXCLUDE_ALL": "Excluded by an exclude_views entry",
+    })
+    NON_OVERRIDABLE_CODES = frozenset(code for reason in NOT_OVERRIDABLE for code in reason[2])
+    BLANKET_CODES = ("USER_EXCLUDE_ALL", "HARDCODED_EXCLUDE_ALL")
+    REASON_RANK = types.MappingProxyType({name: position for position, name in enumerate(REASONS)})
+    STATUS_NAME = types.MappingProxyType({
+        "PRESENT_WITH_ACCESS": "Exists and can be read",
+        "PRESENT_NO_ACCESS": "Exists but cannot be read",
+        "NOT_FOUND": "Not found",
+        "SCHEMA_NOT_FOUND": "Schema not found",
+        "NO_SCHEMA_ACCESS": "Schema cannot be read",
+        "AMBIGUOUS_CASE": "Ambiguous by case",
+    })
+    # Exclude-type reasons of the overridable "schema entry or built-in rule"
+    # group, with their rank (user 2, hardcoded 1, built-in rule 0) and level.
+    SCHEMA_RULE_RANK = types.MappingProxyType({
+        "USER_EXCLUDE_SCHEMA": (2, "schema"),
+        "HARDCODED_EXCLUDE_VIEW": (1, "view"),
+        "HARDCODED_EXCLUDE_SCHEMA": (1, "schema"),
+        "SCHEMA_MARKER": (0, "schema"),
+    })
+    SCHEMA_RULE_CODES = tuple(SCHEMA_RULE_RANK)
+    SHAPE_CODES = (
+        "SHAPE_COUNT_DIFFERS", "SHAPE_NAME_DIFFERS", "SHAPE_TYPE_DIFFERS",
+        "SHAPE_UNVERIFIED",
+    )
+    PLAIN_NAME_CODES = types.MappingProxyType({
+        "NO_SCHEMA_BINDING_MISSING": "WITH NO SCHEMA BINDING is missing",
+    })
+
+    # ---------------------------------------------------------------------------
+    # Shared tables: fixed measures (one table, evn/evt/evp columns) and grouped
+    # lists (one table with an Environment column).
+    # ---------------------------------------------------------------------------
+    FIXED_TABLES = (
+        ("Run details", ["Run date (UTC)", "Run duration", "Workflow run", "Redshift database and user",
+                         "Redshift setting for upper/lower case in names (<code>enable_case_sensitive_identifier</code>)",
+                         "Selection parameters used", "Built-in rules", "Parameter entries that matched nothing", "Liquibase folder"]),
+        ("Summary", ["Run date (UTC)", "Schemas ending in _validated found", "Views found in those schemas (the inventory)",
+                     "Views added by include_views from other schemas",
+                     "Candidate views (views found + views added + exact include_views entries not found)",
+                     "Views excluded", "Views included", "Of these, included by an explicit view entry",
+                     "Generated Liquibase files (Proposed / Current)"]),
+        ("Schema discovery summary", ["Run date (UTC)", "Schemas ending in _validated found", "Of these, readable by the run user",
+                                      "Of these, with no views", "Views found in those schemas",
+                                      "Of these, named like vw_&lt;name&gt;_tmp",
+                                      "Other schemas whose views include_views brought in"]),
+        ("Exclusion steps", ["Run date (UTC)", "Candidate views"] + [f"Excluded: {name}" for name in REASONS]
+         + ["Included: no exclusion remains", "Of these, included by an explicit view entry",
+            "Of the excluded views, not evaluated further because a parameter excluded them"]),
+        ("Exclusions by reason", ["Run date (UTC)"] + REASONS),
+    )
+    GROUPED_TABLES = (
+        ("Views found by schema", ["Environment", "Run date (UTC)", "Schema", "Readable by the run user", "Views found",
+                                   "Of these, named like vw_&lt;name&gt;_tmp"]),
+        ("Selection by schema", ["Environment", "Run date (UTC)", "Schema", "Views found", "Views added by include_views",
+                                 "Candidate views", "Excluded", "Exclusion reasons (views)", "Included",
+                                 "Of these, included by an explicit view entry", "Proposed files"]),
+        ("Generated files", ["Environment", "Run date (UTC)", "Folder", "Files", "Distinct schemas", "Views"]),
+    )
+    TABLE_NOTES = types.MappingProxyType({
+        "Exclusion steps": "Each candidate view is counted once, under the first exclusion that applies, checked in the order shown. A view counted under an overridable reason had no explicit view entry for it. The last row counts the excluded views that a parameter excluded: they were not checked further, and each is counted once in the rows above, under its parameter reason.",
+        "Exclusions by reason": "Every reason that applies to a view is counted, so one view can count under several reasons and the column does not add up. Overridden reasons are counted and shown in brackets. A view that a parameter excluded is not checked further and counts only under its parameter reason.",
+        "Views found by schema": "Views found counts every ordinary or late-binding view in each schema ending in _validated, before any parameter or check applies. No parameter changes this table. Tables and materialized views are not counted.",
+        "Selection by schema": "Every view is counted once, under its schema. Candidate views = excluded + included. A schema that was not scanned (an include_views entry named it) shows &quot;Not applicable (schema not scanned)&quot; under Views found.",
+    })
+
+
+    # ---------------------------------------------------------------------------
+    # Small helpers
+    # ---------------------------------------------------------------------------
+    def _handle_sigterm(signum, _frame):
+        LOG.warning("Received signal %s -- shutting down", signum)
+        raise SystemExit(128 + signum)
+
+
+    def _redact(message, environ):
+        redacted = str(message)
+        for password_name in PASSWORD_ENV_VARS:
+            password_value = environ.get(password_name, "")
+            if password_value:
+                redacted = redacted.replace(password_value, "***")
+        return redacted
+
+
+    def _none_if_na(value):
+        if value is None:
+            return None
+        try:
+            if pd.isna(value):
+                return None
+        except (TypeError, ValueError):
+            return value
+        return value
+
+
+    def _to_int(value):
+        value = _none_if_na(value)
+        if value is None:
+            return 0
+        return int(value)
+
+
+    def _to_flag(value):
+        value = _none_if_na(value)
+        if value is None:
+            return None
+        return bool(value)
+
+
+    def _records(frame):
+        return [
+            {key: _none_if_na(value) for key, value in raw.items()}
+            for raw in frame.to_dict("records")
+        ]
+
+
+    def _h(value):
+        return html.escape(str(value), quote=False)
+
+
+    def _c(value):
+        return f"<code>{html.escape(str(value))}</code>"
+
+
+    def _plural(count, word):
+        return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
+    def _ident_ok(name):
+        return re.fullmatch(r"[a-z_][a-z0-9_$]*", name) is not None
+
+
+    def _quote_ident(name):
+        if _ident_ok(name):
+            return name
+        return '"' + name.replace('"', '""') + '"'
+
+
+    def _qualified(schema, name):
+        return f"{_quote_ident(schema)}.{_quote_ident(name)}"
+
+
+    def _literal(value):
+        if value is None:
+            return "NULL"
+        if isinstance(value, bool):
+            return "TRUE" if value else "FALSE"
+        if isinstance(value, int | float):
+            return str(value)
+        return "'" + str(value).replace("'", "''") + "'"
+
+
+    def _literal_sql(sql, params):
+        """Fill :name tokens with SQL literals, for display only."""
+        pieces = []
+        position = 0
+        while position < len(sql):
+            char = sql[position]
+            if char != ":":
+                pieces.append(char)
+                position += 1
+                continue
+            if sql[position:position + 2] == "::":
+                pieces.append("::")
+                position += 2
+                continue
+            end = position + 1
+            while end < len(sql) and (sql[end].isalnum() or sql[end] == "_"):
+                end += 1
+            token_name = sql[position + 1:end]
+            if token_name in params:
+                pieces.append(_literal(params[token_name]))
+            else:
+                pieces.append(sql[position:end])
+            position = max(end, position + 1)
+        return "".join(pieces)
+
+
+    # ---------------------------------------------------------------------------
+    # Parameter grammar (design section 5.1)
+    # ---------------------------------------------------------------------------
+    def _entry_problem(entry_text, param_name):
+        """Return a message describing why one entry is invalid, else None."""
+        if not entry_text:
+            return "empty entry (a stray comma?)"
+        is_view_param = param_name.endswith("_views")
+        allowed = "_$*." if is_view_param else "_$*"
+        for char in entry_text:
+            if char.isalnum() and char.isascii():
+                continue
+            if char in allowed:
+                continue
+            if char == "%":
+                return f"'{entry_text}': '%' is not allowed; use * as the wildcard"
+            if char == ".":
+                return f"'{entry_text}': a schema entry has no '.'; use schema.view only in the views parameters"
+            return f"'{entry_text}': character '{char}' is not allowed (letters, digits, _, $ and * only)"
+        if is_view_param:
+            parts = entry_text.split(".")
+            if len(parts) != 2:
+                return f"'{entry_text}': must be schema.view with exactly one '.'"
+            if not parts[0] or not parts[1]:
+                return f"'{entry_text}': schema or view part is empty"
+        if param_name == "include_schemas" and not entry_text.lower().endswith(VALIDATED_SUFFIX):
+            return f"'{entry_text}': an include_schemas entry must end in {VALIDATED_SUFFIX}"
+        return None
+
+
+    def _compile_part(part):
+        return re.compile(".*".join(re.escape(piece) for piece in part.lower().split("*")))
+
+
+    def parse_entries(raw_value, param_name, source):
+        """Parse one comma-separated parameter into entries.
+
+        Args:
+            raw_value: The parameter text; empty or None means no entries.
+            param_name: One of PARAM_NAMES.
+            source: "user" or "hardcoded".
+
+        Returns:
+            Tuple (entries, errors). Every problem found is listed, none is raised.
+        """
+        entries = []
+        errors = []
+        if raw_value is None or not str(raw_value).strip():
+            return entries, errors
+        is_view_param = param_name.endswith("_views")
+        for raw_entry in str(raw_value).split(","):
+            entry_text = raw_entry.strip()
+            problem = _entry_problem(entry_text, param_name)
+            if problem is not None:
+                errors.append(f"{source} {param_name}: {problem}")
+                continue
+            parts = entry_text.split(".") if is_view_param else [entry_text]
+            entries.append({
+                "text": entry_text, "param": param_name, "source": source,
+                "schema_re": _compile_part(parts[0]),
+                "view_re": _compile_part(parts[1]) if is_view_param else None,
+                "matched": False,
+            })
+        return entries, errors
+
+
+    def build_selection_entries(user_values):
+        """Combine user parameters and the built-in lists into one entry set.
+
+        Args:
+            user_values: Mapping of PARAM_NAMES to the raw user strings.
+
+        Returns:
+            Tuple (entries by parameter name, list of validation errors).
+        """
+        hardcoded = {
+            "include_schemas": HARDCODED_INCLUDE_SCHEMAS,
+            "exclude_schemas": HARDCODED_EXCLUDE_SCHEMAS,
+            "include_views": HARDCODED_INCLUDE_VIEWS,
+            "exclude_views": HARDCODED_EXCLUDE_VIEWS,
+        }
+        entries = {}
+        errors = []
+        for param_name in PARAM_NAMES:
+            user_entries, user_errors = parse_entries(
+                user_values.get(param_name, ""), param_name, "user",
+            )
+            built_in_entries, built_in_errors = parse_entries(
+                ",".join(hardcoded[param_name]), param_name, "hardcoded",
+            )
+            entries[param_name] = user_entries + built_in_entries
+            errors.extend(user_errors)
+            errors.extend(built_in_errors)
+        return entries, errors
+
+
+    def entry_matches(entry, schema, view=None):
+        """True when the entry matches the schema (and the view, for view entries)."""
+        if entry["schema_re"].fullmatch(schema.lower()) is None:
+            return False
+        if entry["view_re"] is None:
+            return True
+        return view is not None and entry["view_re"].fullmatch(view.lower()) is not None
+
+
+    # ---------------------------------------------------------------------------
+    # SQL (all SELECT or SHOW; values are bound, never formatted into the text)
+    # ---------------------------------------------------------------------------
+    HEALTH_CHECK_SQL = "SELECT 1"
+    REDSHIFT_IDENTITY_SQL = (
+        "SELECT current_user, usesuper FROM pg_user WHERE usename = current_user;"
+    )
+    REDSHIFT_CASE_SQL = "SHOW enable_case_sensitive_identifier;"
+
+    # S1: every schema, with the run user's USAGE right (design section 6).
+    S1_BODY = """SELECT n.nspname AS schema_name,
+           has_schema_privilege(n.nspname, 'USAGE') AS schema_access
+    FROM pg_namespace n"""
+    S1_ORDER = "ORDER BY n.nspname;"
+
+    # V1: the views of the chosen schemas, one row per view. The head is a literal
+    # CTE of exact schema names built by _values_cte (check P6 form).
+    V1_BODY = """SELECT n.nspname AS schema_name, c.relname AS view_name, c.oid AS view_oid
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN wanted_schemas w ON w.schema_name = n.nspname
+    WHERE c.relkind = 'v'"""
+    V1_ORDER = "ORDER BY n.nspname, c.relname;"
+
+    # A1: can the run user read each view. The head is a literal CTE of exact names.
+    A1_BODY = """SELECT w.schema_name, w.object_name, has_table_privilege(c.oid, 'SELECT') AS can_select
+    FROM want w
+    JOIN pg_namespace ns ON ns.nspname = w.schema_name
+    JOIN pg_class c ON c.relnamespace = ns.oid AND c.relname = w.object_name AND c.relkind = 'v'"""
+    A1_ORDER = "ORDER BY w.schema_name, w.object_name;"
+
+    # R3 definitions and columns, R4 object types, R5 source column types.
+    # Each is driven by a literal list of exact (schema, name) pairs read from V1.
+    R3_DEF_BODY = """SELECT w.schema_name, w.object_name, pg_get_viewdef(c.oid, false) AS definition
+    FROM want w
+    JOIN pg_namespace ns ON ns.nspname = w.schema_name
+    JOIN pg_class c ON c.relnamespace = ns.oid AND c.relname = w.object_name AND c.relkind = 'v'"""
+    R3_DEF_COUNT_BODY = """SELECT w.schema_name, w.object_name
+    FROM want w
+    JOIN pg_namespace ns ON ns.nspname = w.schema_name
+    JOIN pg_class c ON c.relnamespace = ns.oid AND c.relname = w.object_name AND c.relkind = 'v'"""
+    R3_DEF_ORDER = "ORDER BY w.schema_name, w.object_name;"
+    R3_LB_BODY = """SELECT cols.view_schema AS schema_name, cols.view_name AS object_name,
+           cols.col_name, cols.col_num, cols.col_type
+    FROM pg_get_late_binding_view_cols() cols(view_schema name, view_name name, col_name name, col_type varchar, col_num int)
+    WHERE cols.view_schema IN ({schema_list})"""
+    R3_LB_ORDER = "ORDER BY cols.view_schema, cols.view_name, cols.col_num;"
+    R3_ATTR_BODY = """SELECT w.schema_name, w.object_name, a.attname AS col_name, a.attnum AS col_num,
+           format_type(a.atttypid, a.atttypmod) AS col_type
+    FROM want w
+    JOIN pg_namespace ns ON ns.nspname = w.schema_name
+    JOIN pg_class c ON c.relnamespace = ns.oid AND c.relname = w.object_name AND c.relkind = 'v'
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped"""
+    R3_ATTR_ORDER = "ORDER BY w.schema_name, w.object_name, a.attnum;"
+    R4_BODY = """SELECT w.schema_name, w.object_name, n.nspname AS rs_schema_name, c.relname AS rs_object_name,
+           CASE c.relkind WHEN 'r' THEN 'TABLE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED_VIEW' END AS object_type
+    FROM want w
+    JOIN pg_namespace n ON LOWER(n.nspname) = LOWER(w.schema_name)
+    JOIN pg_class c ON c.relnamespace = n.oid AND LOWER(c.relname) = LOWER(w.object_name)
+    WHERE c.relkind IN ('r', 'v', 'm')"""
+    R4_ORDER = "ORDER BY w.schema_name, w.object_name;"
+    R5_BODY = """SELECT c.table_schema AS schema_name, c.table_name AS object_name, c.data_type,
+           c.character_maximum_length, c.numeric_precision, c.numeric_scale
+    FROM information_schema.columns c
+    WHERE c.table_schema IN ({schema_list})
+      AND c.table_name IN ({table_list})
+      AND c.column_name = 'plat_batch_id'"""
+    R5_ORDER = "ORDER BY c.table_schema, c.table_name;"
+
+
+    # ---------------------------------------------------------------------------
+    # Query execution: count first, then the data, and keep the evidence.
+    # ---------------------------------------------------------------------------
+    def _read_query(connection, sql, params=None):
+        return pd.read_sql_query(text(sql), con=connection, params=params)
+
+
+    def _values_cte(cte_name, columns, rows, prefix="v"):
+        """Build a literal-values CTE with bound parameters.
+
+        Args:
+            cte_name: Name of the CTE.
+            columns: List of (column name, SQL type) pairs.
+            rows: List of tuples, one value per column.
+            prefix: Prefix of the bound parameter names.
+
+        Returns:
+            Tuple (sql text ending in a newline, params dict).
+        """
+        params = {}
+        lines = []
+        for row_index, row in enumerate(rows):
+            names = []
+            for column_index, value in enumerate(row):
+                name = f"{prefix}{row_index}_{column_index}"
+                params[name] = value
+                names.append(name)
+            if row_index == 0:
+                select_list = ", ".join(
+                    f"CAST(:{name} AS {sql_type}) AS {column_name}"
+                    for name, (column_name, sql_type) in zip(names, columns, strict=True)
+                )
+                lines.append(f"    SELECT {select_list}")
+            else:
+                lines.append("    UNION ALL SELECT " + ", ".join(f":{name}" for name in names))
+        return f"WITH {cte_name} AS (\n" + "\n".join(lines) + "\n)\n", params
+
+
+    def _in_list(prefix, values):
+        """Return (SQL text like ':p0, :p1', params) for an IN list."""
+        params = {f"{prefix}{index}": value for index, value in enumerate(values)}
+        return ", ".join(f":{name}" for name in params), params
+
+
+    class QueryLog:
+        """Collects every executed query with its counts, for the report evidence."""
+
+        def __init__(self):
+            self.items = []
+
+        def add(self, key, title, count_sql, data_sql, count, fetched, note=""):
+            self.items.append({
+                "key": key, "title": title, "count_sql": count_sql,
+                "data_sql": data_sql, "count": count, "fetched": fetched, "note": note,
+            })
+
+        def get(self, key):
+            for item in self.items:
+                if item["key"] == key:
+                    return item
+            return None
+
+
+    def _run_pair(connection, key, parts):
+        """Run COUNT(*) and then the data query; return counts, rows and the SQL shown."""
+        head = parts.get("head", "")
+        params = parts.get("params", {})
+        body = parts["body"]
+        order = parts.get("order", ";")
+        count_body = parts.get("count_body", body)
+        count_sql = f"{head}SELECT COUNT(*) FROM (\n{count_body}\n) q;"
+        data_sql = f"{head}{body}\n{order}"
+        count_frame = _read_query(connection, count_sql, params)
+        count_value = _to_int(count_frame.iloc[0, 0])
+        data_frame = _read_query(connection, data_sql, params)
+        fetched = len(data_frame)
+        if count_value != fetched:
+            LOG.warning(
+                "Query %s: COUNT(*) = %s but fetched %s rows", key, count_value, fetched,
+            )
+        return count_value, _records(data_frame), _literal_sql(count_sql, params), _literal_sql(data_sql, params)
+
+
+    def run_counted(connection, query_log, key, title, parts):
+        """Run COUNT(*) first, then the data query; record both.
+
+        Args:
+            connection: Open SQLAlchemy connection.
+            query_log: QueryLog receiving the evidence.
+            key: Short id of the query (S1, V1, A1, R3, ...).
+            title: Report title for the evidence.
+            parts: Dict with "head" (CTE text, may be empty), "params", "body",
+                "order", and optional "count_body" (a SELECT that returns the rows
+                to count, used when the data query computes something heavy).
+
+        Returns:
+            List of record dicts.
+        """
+        count_value, records, count_sql, data_sql = _run_pair(connection, key, parts)
+        query_log.add(key, title, count_sql, data_sql, count_value, len(records))
+        return records
+
+
+    def _cte_parts(cte_name, columns, rows, prefix, body, order, count_body=None):
+        """Build the parts dict of a query whose head is a literal-values CTE."""
+        head, params = _values_cte(cte_name, columns, rows, prefix)
+        parts = {"head": head, "params": params, "body": body, "order": order}
+        if count_body is not None:
+            parts["count_body"] = count_body
+        return parts
+
+
+    def run_batched(connection, query_log, key, title, items, make_parts):
+        """Run one query over a long list of names, BATCH_SIZE names per statement.
+
+        Args:
+            connection: Open SQLAlchemy connection.
+            query_log: QueryLog receiving one evidence entry with the summed counts.
+            key: Short id of the query.
+            title: Report title for the evidence.
+            items: The names to send, in order.
+            make_parts: Function from one batch of items to the parts dict of
+                run_counted.
+
+        Returns:
+            List of record dicts from every batch.
+        """
+        total = 0
+        records = []
+        first_sql = ("", "")
+        batches = [items[start:start + BATCH_SIZE] for start in range(0, len(items), BATCH_SIZE)]
+        for number, batch in enumerate(batches, start=1):
+            count_value, rows, count_sql, data_sql = _run_pair(connection, key, make_parts(batch))
+            total += count_value
+            records.extend(rows)
+            if number == 1:
+                first_sql = (count_sql, data_sql)
+        note = ""
+        if len(batches) > 1:
+            note = f"{len(batches)} batches of at most {BATCH_SIZE} names; the first batch is shown and the counts are the sums."
+        query_log.add(key, title, first_sql[0], first_sql[1], total, len(records), note)
+        return records
+
+
+    # ---------------------------------------------------------------------------
+    # Schema and view discovery (design section 4): the catalog, not a mapping table
+    # ---------------------------------------------------------------------------
+    def is_system_schema(name):
+        """True for pg_* schemas and information_schema, which are never listed (D12)."""
+        lowered = name.lower()
+        return lowered.startswith(SYSTEM_SCHEMA_PREFIX) or lowered == SYSTEM_SCHEMA_NAME
+
+
+    def is_exact_entry(entry):
+        """True when an entry has no wildcard in either part."""
+        return "*" not in entry["text"]
+
+
+    def is_blanket(entry):
+        """True for the blanket exclusion entry *.* (only meaningful in exclude_views)."""
+        return entry["param"] == "exclude_views" and entry["text"] == BLANKET_ENTRY
+
+
+    def _new_candidate(schema, view, status, role):
+        return {
+            "schema": schema, "view": view, "status": status, "role": role,
+            "object_type": "VIEW" if role != ROLE_NOT_FOUND else None,
+            "evaluated": True, "definition": None, "structure": None, "shape_rows": [],
+            "limit0": None, "proposed": None, "codes": [], "decision": None,
+            "source_type": None, "current_columns": [], "batch_type": None,
+        }
+
+
+    def _schema_status(records):
+        """Status of a schema from its S1 records: None when readable and unique."""
+        if not records:
+            return STATUS_NO_SCHEMA
+        if len(records) > 1:
+            return STATUS_AMBIGUOUS
+        return None if _to_flag(records[0]["schema_access"]) else STATUS_NO_SCHEMA_ACCESS
+
+
+    def _not_found_candidates(entries, by_key, schema_records):
+        """Exact include_views entries that name no existing view (design 4.2 step 4)."""
+        found = []
+        for entry in entries["include_views"]:
+            if not is_exact_entry(entry):
+                continue
+            schema_text, view_text = entry["text"].split(".")
+            if (schema_text.lower(), view_text.lower()) in by_key:
+                continue
+            records = schema_records.get(schema_text.lower(), [])
+            status = _schema_status(records)
+            if status is None or is_system_schema(schema_text):
+                status = STATUS_NOT_FOUND
+            by_key[(schema_text.lower(), view_text.lower())] = True
+            shown_schema = records[0]["schema_name"] if len(records) == 1 else schema_text
+            found.append(_new_candidate(shown_schema, view_text, status, ROLE_NOT_FOUND))
+        return found
+
+
+    def _view_named_by_include(schema, view, entries):
+        """True when an include_views entry matches the view."""
+        return any(entry_matches(entry, schema, view) for entry in entries["include_views"])
+
+
+    def _is_added_schema(name, entries):
+        """True for a non-validated, non-system schema that an include_views entry names."""
+        lowered = name.lower()
+        if lowered.endswith(VALIDATED_SUFFIX) or is_system_schema(name):
+            return False
+        return any(entry["schema_re"].fullmatch(lowered) for entry in entries["include_views"])
+
+
+    def stage_discovery(rs_conn, query_log, entries):
+        """Run S1 and V1, build the inventory and the candidate views.
+
+        Args:
+            rs_conn: Open Redshift connection.
+            query_log: QueryLog receiving the evidence.
+            entries: Selection entries by parameter name.
+
+        Returns:
+            Dict with "schemas" (S1 records), "inventory" (one dict per discovered or
+            added schema) and "candidates" (sorted candidate dicts).
+        """
+        s1_rows = run_counted(rs_conn, query_log, "S1", "Every schema and its USAGE right", {
+            "body": S1_BODY, "order": S1_ORDER,
+        })
+        schema_records = collections.defaultdict(list)
+        access_by_name = {}
+        for row in s1_rows:
+            schema_records[row["schema_name"].lower()].append(row)
+            access_by_name[row["schema_name"]] = bool(_to_flag(row["schema_access"]))
+        discovered = [row["schema_name"] for row in s1_rows if row["schema_name"].lower().endswith(VALIDATED_SUFFIX)]
+        added = [
+            row["schema_name"]
+            for row in s1_rows
+            if _is_added_schema(row["schema_name"], entries)
+        ]
+        wanted = discovered + added
+        listed = collections.defaultdict(list)
+        if wanted:
+            v1_rows = run_batched(rs_conn, query_log, "V1", "Views of the discovered and added schemas", wanted, lambda batch: _cte_parts(
+                "wanted_schemas", [("schema_name", "VARCHAR")], [(name,) for name in batch], "s", V1_BODY, V1_ORDER,
+            ))
+            for row in v1_rows:
+                listed[row["schema_name"]].append(row["view_name"])
+        inventory = []
+        candidates = []
+        by_key = {}
+        for name in sorted(wanted, key=str.lower):
+            schema_status = _schema_status(schema_records[name.lower()])
+            is_discovered = name in discovered
+            view_names = sorted(listed.get(name, []), key=str.lower)
+            lowered_counts = collections.Counter(view.lower() for view in view_names)
+            chosen = [
+                view
+                for view in view_names
+                if is_discovered or _view_named_by_include(name, view, entries)
+            ]
+            for view in chosen:
+                status = STATUS_AMBIGUOUS if lowered_counts[view.lower()] > 1 else schema_status
+                candidates.append(_new_candidate(name, view, status, ROLE_DISCOVERED if is_discovered else ROLE_ADDED))
+                by_key[(name.lower(), view.lower())] = True
+            if is_discovered or chosen:
+                inventory.append({
+                    "schema": name, "role": ROLE_DISCOVERED if is_discovered else ROLE_ADDED,
+                    "readable": access_by_name[name], "views_found": len(view_names),
+                    "named_like": sum(VW_TMP_PATTERN.fullmatch(view) is not None for view in view_names),
+                    "added": 0 if is_discovered else len(chosen),
+                })
+        candidates.extend(_not_found_candidates(entries, by_key, schema_records))
+        candidates.sort(key=lambda item: (item["schema"].lower(), item["view"].lower()))
+        return {"schemas": s1_rows, "inventory": inventory, "candidates": candidates}
+
+
+    def first_selection_pass(candidates, entries):
+        """Exclude by names only the views that no include entry can bring back (D9).
+
+        Such a view is not evaluated further: it keeps only its parameter reasons.
+        """
+        for item in candidates:
+            decision = decide(item["schema"], item["view"], [], entries)
+            item["evaluated"] = decision["outcome"] != OUTCOME_EXCLUDED
+            if not item["evaluated"]:
+                item["decision"] = decision
+
+
+    def stage_access(rs_conn, query_log, candidates):
+        """A1: the access check for the views still to be evaluated and not yet decided."""
+        pairs = [
+            (item["schema"], item["view"])
+            for item in candidates
+            if item["evaluated"] and item["status"] is None
+        ]
+        status = {}
+        if pairs:
+            rows = run_batched(rs_conn, query_log, "A1", "Access to each view", pairs, lambda batch: _cte_parts(
+                "want", [("schema_name", "VARCHAR"), ("object_name", "VARCHAR")], batch, "a", A1_BODY, A1_ORDER,
+            ))
+            status = {(row["schema_name"], row["object_name"]): _to_flag(row["can_select"]) for row in rows}
+        for item in candidates:
+            if item["evaluated"] and item["status"] is None:
+                seen = status.get((item["schema"], item["view"]))
+                item["status"] = STATUS_NOT_FOUND if seen is None else (STATUS_PRESENT if seen else STATUS_NO_ACCESS)
+
+
+    # ---------------------------------------------------------------------------
+    # View definition parsing (design section 7): a small tokenizer, no packages
+    # ---------------------------------------------------------------------------
+    Tok = collections.namedtuple("Tok", "kind text start end")
+
+
+    class ParseError(Exception):
+        """Raised when a view definition cannot be read."""
+
+
+    TOKEN_RE = re.compile(r"""
+        (?P<ws>\s+)
+      | (?P<lc>--[^\n]*)
+      | (?P<bc>/\*.*?\*/)
+      | (?P<str>'[^']*(?:''[^']*)*')
+      | (?P<qid>"[^"]*(?:""[^"]*)*")
+      | (?P<num>\d+(?:\.\d+)?)
+      | (?P<cast>::)
+      | (?P<word>[A-Za-z_][A-Za-z0-9_$]*)
+      | (?P<punct>[-(),.;*=<>!+/%|&^~@#:?\[\]])
+    """, re.VERBOSE | re.DOTALL)
+    JOIN_WORDS = frozenset(("LEFT", "RIGHT", "FULL", "INNER", "CROSS", "NATURAL", "JOIN", "OUTER"))
+    CLAUSE_WORDS = frozenset((
+        "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "UNION", "INTERSECT",
+        "EXCEPT", "MINUS", "WINDOW", "QUALIFY", "OFFSET", "FETCH",
+    ))
+    NULL_COLUMNS = ("plat_bus_ctrl_validation_status", "plat_bus_ctrl_timestamp_utc")
+    BATCH_COLUMN = "plat_batch_id"
+    KEYWORDS = frozenset((
+        "NULL", "TRUE", "FALSE", "AS", "CAST", "CASE", "WHEN", "THEN", "ELSE", "END",
+        "AND", "OR", "NOT", "IS", "IN", "LIKE", "ILIKE", "BETWEEN", "DISTINCT", "FROM",
+        "FOR", "AT", "INTERVAL", "ESCAPE", "SIMILAR", "TO", "LEADING", "TRAILING",
+        "BOTH", "ALL", "ANY", "SOME", "EXISTS", "CURRENT_DATE", "CURRENT_TIMESTAMP",
+        "CURRENT_TIME",
+    ))
+    CLOSING_WORDS = frozenset(("END", "NULL", "TRUE", "FALSE"))
+    TYPE_WORDS = frozenset((
+        "CHARACTER", "VARYING", "CHAR", "VARCHAR", "TEXT", "INTEGER", "INT", "BIGINT",
+        "SMALLINT", "NUMERIC", "DECIMAL", "DOUBLE", "PRECISION", "REAL", "FLOAT",
+        "BOOLEAN", "BOOL", "DATE", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "WITHOUT",
+        "WITH", "ZONE",
+    ))
+    FIELD_WORDS = frozenset((
+        "YEAR", "YEARS", "YR", "YRS", "Y", "YY", "YYY", "YYYY", "MONTH", "MONTHS", "MON", "MONS", "MM",
+        "DAY", "DAYS", "D", "DD", "WEEK", "WEEKS", "W", "WK", "WEEKDAY", "DW", "DOW", "DOY", "DAYOFWEEK",
+        "DAYOFYEAR", "ISODOW", "QUARTER", "QUARTERS", "QTR", "QTRS", "Q", "HOUR", "HOURS", "H", "HH",
+        "HR", "HRS", "MINUTE", "MINUTES", "M", "MI", "MIN", "MINS", "SECOND", "SECONDS", "S", "SEC",
+        "SECS", "SS", "MILLISECOND", "MILLISECONDS", "MS", "MSEC", "MSECS", "MILLISECS", "MICROSECOND",
+        "MICROSECONDS", "US", "USEC", "USECS", "MICROSECS", "EPOCH", "CENTURY", "CENTURIES", "C", "CENT",
+        "DECADE", "DECADES", "DEC", "DECS", "MILLENNIUM", "MILLENNIA", "MIL", "MILS", "TIMEZONE",
+        "TIMEZONE_HOUR", "TIMEZONE_MINUTE",
+    ))
+
+
+    def tokenize(source):
+        """Split SQL text into tokens; comments and whitespace are dropped.
+
+        Raises:
+            ParseError: On text the tokenizer cannot read (for example an unclosed
+                quote or comment).
+        """
+        tokens = []
+        position = 0
+        while position < len(source):
+            match = TOKEN_RE.match(source, position)
+            if match is None:
+                raise ParseError(f"unreadable text at position {position}")
+            kind = match.lastgroup
+            if kind not in ("ws", "lc", "bc"):
+                tokens.append(Tok(kind, match.group(), match.start(), match.end()))
+            position = match.end()
+        for index in range(len(tokens) - 1):
+            first, second = tokens[index], tokens[index + 1]
+            if first.text == "/" and second.text == "*" and first.end == second.start:
+                raise ParseError("unclosed comment")
+        return tokens
+
+
+    def _up(token):
+        return token.text.upper() if token.kind == "word" else token.text
+
+
+    def _at(tokens, index):
+        if 0 <= index < len(tokens):
+            return _up(tokens[index])
+        return ""
+
+
+    def _ident(token):
+        if token.kind == "qid":
+            return token.text[1:-1].replace('""', '"')
+        return token.text
+
+
+    def _is_name(token):
+        return token.kind in ("word", "qid")
+
+
+    def _match_close(tokens, open_index):
+        depth = 0
+        for index in range(open_index, len(tokens)):
+            token = tokens[index]
+            if token.kind != "punct":
+                continue
+            if token.text == "(":
+                depth += 1
+            elif token.text == ")":
+                depth -= 1
+                if depth == 0:
+                    return index
+        return -1
+
+
+    def _is_wrapped(tokens):
+        """True when one pair of brackets encloses all the tokens."""
+        if len(tokens) < 2 or tokens[0].kind != "punct" or tokens[0].text != "(":
+            return False
+        return _match_close(tokens, 0) == len(tokens) - 1
+
+
+    def _strip_wrapping_parens(tokens):
+        while _is_wrapped(tokens):
+            tokens = tokens[1:-1]
+        return tokens
+
+
+    def _split_top_level(tokens, separator=","):
+        parts = [[]]
+        depth = 0
+        for token in tokens:
+            if token.kind == "punct" and token.text == "(":
+                depth += 1
+            elif token.kind == "punct" and token.text == ")":
+                depth -= 1
+            if depth == 0 and token.kind == "punct" and token.text == separator:
+                parts.append([])
+                continue
+            parts[-1].append(token)
+        return parts
+
+
+    def _join_tokens(tokens, source):
+        pieces = []
+        for index, token in enumerate(tokens):
+            if index > 0 and source[tokens[index - 1].end:token.start]:
+                pieces.append(" ")
+            pieces.append(token.text)
+        return "".join(pieces)
+
+
+    def parse_definition(schema, view, definition):
+        """Strip the statement wrapper from a stored view definition.
+
+        Args:
+            schema: Schema of the view.
+            view: Name of the view.
+            definition: Text returned by pg_get_viewdef.
+
+        Returns:
+            Dict with "tokens" (the body, outer brackets removed), "wrapped",
+            "late_binding", "has_create" and "source" (the definition text).
+
+        Raises:
+            ParseError: When the text cannot be read as one view statement.
+        """
+        tokens = tokenize(definition)
+        while tokens and tokens[-1].text == ";":
+            tokens = tokens[:-1]
+        if any(token.kind == "punct" and token.text == ";" for token in tokens):
+            raise ParseError("more than one statement")
+        late_binding = False
+        if [_up(token) for token in tokens[-4:]] == ["WITH", "NO", "SCHEMA", "BINDING"]:
+            tokens = tokens[:-4]
+            late_binding = True
+        has_create = False
+        if tokens and _up(tokens[0]) == "CREATE":
+            index = 1
+            if _at(tokens, index) == "OR" and _at(tokens, index + 1) == "REPLACE":
+                index += 2
+            if _at(tokens, index) != "VIEW":
+                raise ParseError("not a CREATE VIEW statement")
+            index += 1
+            name_parts = []
+            while True:
+                if index >= len(tokens) or not _is_name(tokens[index]):
+                    raise ParseError("view name not readable")
+                name_parts.append(_ident(tokens[index]).lower())
+                index += 1
+                if _at(tokens, index) == ".":
+                    index += 1
+                    continue
+                break
+            if _at(tokens, index) != "AS":
+                raise ParseError("expected AS after the view name")
+            index += 1
+            expected = [view.lower()] if len(name_parts) == 1 else [schema.lower(), view.lower()]
+            if name_parts != expected:
+                raise ParseError("the CREATE VIEW name differs from the view's own name")
+            tokens = tokens[index:]
+            has_create = True
+        wrapped = False
+        if tokens and tokens[0].text == "(" and _match_close(tokens, 0) == len(tokens) - 1:
+            wrapped = True
+            tokens = tokens[1:-1]
+        if not tokens:
+            raise ParseError("empty view body")
+        return {
+            "tokens": tokens, "wrapped": wrapped, "late_binding": late_binding,
+            "has_create": has_create, "source": definition,
+        }
+
+
+    def _parse_ref(tokens, position):
+        """Read schema.name or name at position; return (schema, name, next)."""
+        if position >= len(tokens) or not _is_name(tokens[position]):
+            raise ParseError("table name not readable")
+        first = tokens[position]
+        position += 1
+        if _at(tokens, position) == ".":
+            if position + 1 >= len(tokens) or not _is_name(tokens[position + 1]):
+                raise ParseError("table name not readable")
+            second = tokens[position + 1]
+            position += 2
+            if _at(tokens, position) == ".":
+                raise ParseError("a three-part table name")
+            return _ident(first), _ident(second), position
+        return None, _ident(first), position
+
+
+    def _parse_alias(tokens, position):
+        """Read an optional [AS] alias; return (alias token or None, next)."""
+        if _at(tokens, position) == "AS":
+            position += 1
+            if position >= len(tokens) or not _is_name(tokens[position]):
+                raise ParseError("alias not readable")
+            return tokens[position], position + 1
+        if (
+            position < len(tokens) and _is_name(tokens[position])
+            and _up(tokens[position]) not in JOIN_WORDS | {"ON", "USING"}
+        ):
+            return tokens[position], position + 1
+        return None, position
+
+
+    def analyse_body(body_tokens, source):
+        """Split a view body into its select items, source and joins.
+
+        Args:
+            body_tokens: Tokens of the body from parse_definition.
+            source: The original definition text, used to rebuild item text.
+
+        Returns:
+            Dict describing the body. "shape" lists the reasons that make the body
+            more than one source plus one LEFT JOIN.
+
+        Raises:
+            ParseError: When the body is not readable.
+        """
+        tokens = body_tokens
+        plain = _at(tokens, 0) == "SELECT"
+        depth = 0
+        shape = set()
+        from_index = None
+        for index, token in enumerate(tokens):
+            if token.kind == "punct" and token.text == "(":
+                depth += 1
+                continue
+            if token.kind == "punct" and token.text == ")":
+                depth -= 1
+                if depth < 0:
+                    raise ParseError("unbalanced brackets")
+                continue
+            if token.kind != "word":
+                continue
+            word = token.text.upper()
+            if word == "SELECT" and (depth > 0 or index > 0):
+                shape.add("sub-query or second SELECT")
+            elif word == "OVER":
+                shape.add("window function")
+            elif depth == 0 and word in CLAUSE_WORDS:
+                shape.add(word)
+            elif depth == 0 and word == "FROM" and from_index is None:
+                from_index = index
+        if depth != 0:
+            raise ParseError("unbalanced brackets")
+        if _at(tokens, 1) in ("DISTINCT", "ALL") and plain:
+            if _at(tokens, 1) == "DISTINCT":
+                shape.add("DISTINCT")
+        result = {
+            "plain": plain, "shape": sorted(shape), "items": [], "source": None,
+            "joins": [], "other_join": False, "comma": False, "from_text": "",
+            "has_left_join": False,
+        }
+        if not plain:
+            return result
+        if from_index is None:
+            raise ParseError("no FROM clause")
+        start = 2 if _at(tokens, 1) in ("DISTINCT", "ALL") else 1
+        result["items"] = _split_top_level(tokens[start:from_index])
+        from_tokens = tokens[from_index + 1:]
+        cut = len(from_tokens)
+        depth = 0
+        for index, token in enumerate(from_tokens):
+            if token.kind == "punct" and token.text == "(":
+                depth += 1
+            elif token.kind == "punct" and token.text == ")":
+                depth -= 1
+            elif depth == 0 and token.kind == "word" and token.text.upper() in CLAUSE_WORDS:
+                cut = index
+                break
+        from_tokens = _strip_wrapping_parens(from_tokens[:cut])
+        result["has_left_join"] = _has_top_level_left_join(from_tokens)
+        _parse_from(from_tokens, source, result)
+        return result
+
+
+    def _has_top_level_left_join(from_tokens):
+        depth = 0
+        for index, token in enumerate(from_tokens):
+            if token.kind == "punct" and token.text == "(":
+                depth += 1
+            elif token.kind == "punct" and token.text == ")":
+                depth -= 1
+            elif (
+                depth == 0 and _up(token) == "LEFT"
+                and _at(from_tokens, index + 1) in ("JOIN", "OUTER")
+            ):
+                return True
+        return False
+
+
+    def _parse_from(from_tokens, source, result):
+        if not from_tokens:
+            raise ParseError("empty FROM clause")
+        if from_tokens[0].text == "(":
+            result["shape"] = sorted(set(result["shape"]) | {"sub-query or second SELECT"})
+            return
+        schema, name, position = _parse_ref(from_tokens, 0)
+        alias_token, position = _parse_alias(from_tokens, position)
+        if schema is None:
+            raise ParseError("the source table name has no schema")
+        result["source"] = {
+            "schema": schema, "name": name,
+            "alias": alias_token.text if alias_token is not None else name,
+            "text": _join_tokens(from_tokens[:position], source),
+        }
+        while position < len(from_tokens):
+            word = _at(from_tokens, position)
+            if word == ",":
+                result["comma"] = True
+                return
+            if word != "LEFT":
+                result["other_join"] = True
+                return
+            position += 1
+            if _at(from_tokens, position) == "OUTER":
+                position += 1
+            if _at(from_tokens, position) != "JOIN":
+                raise ParseError("LEFT without JOIN")
+            position += 1
+            j_schema, j_name, position = _parse_ref(from_tokens, position)
+            j_alias, position = _parse_alias(from_tokens, position)
+            if _at(from_tokens, position) != "ON":
+                raise ParseError("LEFT JOIN without ON")
+            position += 1
+            end = position
+            depth = 0
+            while end < len(from_tokens):
+                token = from_tokens[end]
+                if token.kind == "punct" and token.text == "(":
+                    depth += 1
+                elif token.kind == "punct" and token.text == ")":
+                    depth -= 1
+                elif (
+                    depth == 0 and token.kind == "word" and token.text.upper() in JOIN_WORDS
+                    and not (token.text.upper() == "LEFT" and _at(from_tokens, end + 1) == "(")
+                ):
+                    break
+                end += 1
+            result["joins"].append({
+                "schema": j_schema, "name": j_name,
+                "alias": j_alias.text if j_alias is not None else j_name,
+                "condition": from_tokens[position:end],
+            })
+            position = end
+
+
+    def condition_is_standard(condition, left_alias, right_alias):
+        """True for a1.plat_lineageid::text = a2.plat_id::text, either side first."""
+        flat = [
+            token.text.lower()
+            for token in condition
+            if not (token.kind == "punct" and token.text in "()")
+        ]
+        left = [left_alias.lower(), ".", "plat_lineageid", "::", "text"]
+        right = [right_alias.lower(), ".", "plat_id", "::", "text"]
+        return flat in (left + ["="] + right, right + ["="] + left)
+
+
+    def _field_context(tokens, index):
+        previous = tokens[index - 1] if index > 0 else None
+        before = tokens[index - 2] if index > 1 else None
+        if previous is None or before is None:
+            return False
+        if previous.text == "(" and _up(before) in (
+            "EXTRACT", "DATE_PART", "DATEPART", "DATEADD", "DATEDIFF",
+        ):
+            return True
+        return previous.kind in ("str", "num") and _up(before) == "INTERVAL"
+
+
+    def _has_unqualified_ref(tokens):
+        """True when an item names a column without a table alias.
+
+        Quoted names count. A word that is also a SQL keyword or type name is only
+        skipped where it is used as one: inside a type (after '::' or AS, with an
+        optional (precision)), as a date-part argument, in EXTRACT or INTERVAL, or
+        in AT TIME ZONE. The type context ends at the first token that is not part
+        of the type.
+        """
+        in_type = False
+        in_precision = False
+        type_name_next = False
+        for index, token in enumerate(tokens):
+            previous = tokens[index - 1] if index > 0 else None
+            following = tokens[index + 1] if index + 1 < len(tokens) else None
+            if token.kind == "cast":
+                in_type, in_precision, type_name_next = True, False, True
+                continue
+            if in_type and type_name_next:
+                type_name_next = False
+                if token.kind in ("word", "qid"):
+                    continue
+            if in_type:
+                if in_precision:
+                    if token.kind == "num" or token.text == ",":
+                        continue
+                    in_precision = False
+                    if token.text == ")":
+                        continue
+                    in_type = False
+                elif token.kind == "word" and token.text.upper() in TYPE_WORDS:
+                    continue
+                elif (
+                    token.text == "(" and previous is not None and previous.kind == "word"
+                    and previous.text.upper() in TYPE_WORDS
+                    and following is not None and following.kind == "num"
+                ):
+                    in_precision = True
+                    continue
+                else:
+                    in_type = False
+            if token.kind not in ("word", "qid"):
+                continue
+            if token.kind == "word":
+                word = token.text.upper()
+                if word == "AS":
+                    in_type, type_name_next = True, True
+                    continue
+                if word in KEYWORDS:
+                    continue
+                if word in FIELD_WORDS and _field_context(tokens, index):
+                    continue
+                if word in ("TIME", "ZONE") and previous is not None and _up(previous) in ("AT", "TIME"):
+                    continue
+            previous_text = previous.text if previous is not None else ""
+            following_text = following.text if following is not None else ""
+            if previous_text in (".", "::") or following_text in (".", "("):
+                continue
+            return True
+        return False
+
+
+    def _implicit_alias(body):
+        """Return the alias token of an item written without AS, or None."""
+        if len(body) < 2 or not _is_name(body[-1]):
+            return None
+        last, previous = body[-1], body[-2]
+        if last.kind == "word" and last.text.upper() in KEYWORDS | TYPE_WORDS:
+            return None
+        if previous.text in (".", "::", "(", ","):
+            return None
+        if previous.kind in ("str", "num", "qid") or previous.text == ")":
+            return last
+        if previous.kind == "word":
+            word = previous.text.upper()
+            if word in KEYWORDS and word not in CLOSING_WORDS:
+                return None
+            return last
+        return None
+
+
+    def classify_item(item_tokens, source_alias, joined_alias):
+        """Classify one select item for the rewrite (design section 8.1).
+
+        Returns:
+            Dict with "kind" (unchanged, batch, null, other_tts, star, unqualified),
+            "alias_text", "name" (lowercase output name or None), "body" and
+            "column" (the joined column for a null item).
+        """
+        body = list(item_tokens)
+        alias_token = None
+        if len(body) >= 3 and _at(body, len(body) - 2) == "AS" and _is_name(body[-1]):
+            alias_token = body[-1]
+            body = body[:-2]
+        else:
+            alias_token = _implicit_alias(body)
+            if alias_token is not None:
+                body = body[:-1]
+        alias_name = _ident(alias_token).lower() if alias_token is not None else None
+        result = {
+            "kind": "unchanged", "alias_text": alias_token.text if alias_token else None,
+            "name": alias_name, "body": body, "column": None,
+        }
+        if not body:
+            result["kind"] = "unqualified"
+            return result
+        if body[-1].text == "*" and (len(body) == 1 or body[-2].text == "."):
+            result["kind"] = "star"
+            return result
+        a1 = source_alias.lower()
+        a2 = joined_alias.lower() if joined_alias else None
+        uses_joined = a2 is not None and any(
+            token.kind in ("word", "qid") and _ident(token).lower() == a2
+            and index + 1 < len(body) and body[index + 1].text == "."
+            for index, token in enumerate(body)
+        )
+        batch = _coalesce_batch(body, a1, a2)
+        if batch and alias_token is not None:
+            result["kind"] = "batch"
+            return result
+        if (
+            a2 is not None and len(body) == 3 and _ident(body[0]).lower() == a2
+            and body[1].text == "." and _ident(body[2]).lower() in NULL_COLUMNS
+        ):
+            result["kind"] = "null"
+            result["column"] = _ident(body[2]).lower()
+            if result["name"] is None:
+                result["name"] = result["column"]
+                result["alias_text"] = body[2].text
+            return result
+        if uses_joined or batch:
+            result["kind"] = "other_tts"
+            return result
+        if _has_unqualified_ref(body):
+            result["kind"] = "unqualified"
+            return result
+        if result["name"] is None and len(body) == 3 and body[1].text == "." and _ident(body[0]).lower() == a1:
+            result["name"] = _ident(body[2]).lower()
+        return result
+
+
+    def _coalesce_batch(body, a1, a2):
+        if a2 is None or _at(body, 0) != "COALESCE" or len(body) < 4 or body[1].text != "(":
+            return False
+        if _match_close(body, 1) != len(body) - 1:
+            return False
+        arguments = _split_top_level(body[2:-1])
+        if len(arguments) != 2:
+            return False
+        aliases = []
+        for raw_argument in arguments:
+            argument = _strip_wrapping_parens(raw_argument)
+            if (
+                len(argument) != 3 or argument[1].text != "."
+                or _ident(argument[2]).lower() != BATCH_COLUMN
+            ):
+                return False
+            aliases.append(_ident(argument[0]).lower())
+        return sorted(aliases) == sorted([a1, a2])
+
+
+    def referenced_objects(tokens):
+        """Return the (schema, name) pairs named after FROM or JOIN, lowercased."""
+        found = set()
+        for index, token in enumerate(tokens):
+            if token.kind != "word" or token.text.upper() not in ("FROM", "JOIN"):
+                continue
+            position = index + 1
+            if position < len(tokens) and tokens[position].text == "(":
+                position += 1
+            try:
+                schema, name, _next = _parse_ref(tokens, position)
+            except ParseError:
+                continue
+            if schema is not None:
+                found.add((schema.lower(), name.lower()))
+        return found
+
+
+    def evaluate_structure(view_schema, view_name, definition, object_types):
+        """Run the structure checks C1-C17 on one view (design section 7.2).
+
+        Args:
+            view_schema: Redshift schema of the view.
+            view_name: Redshift name of the view.
+            definition: Stored definition text, or None.
+            object_types: Mapping of (schema, name) lowercase to TABLE, VIEW,
+                MATERIALIZED_VIEW or NOT_FOUND, from R4.
+
+        Returns:
+            Dict with "codes" (every code that applies), "error" (parse message or
+            empty), "info" (parsed body, or None), "stored_form" and
+            "late_binding".
+        """
+        codes = []
+        outcome = {
+            "codes": codes, "error": "", "info": None, "parse": None,
+            "stored_form": "Not available", "late_binding": None,
+        }
+        if definition is None or not str(definition).strip():
+            codes.append("DEFINITION_UNAVAILABLE")
+            return outcome
+        try:
+            parse = parse_definition(view_schema, view_name, definition)
+            info = analyse_body(parse["tokens"], definition)
+        except ParseError as error:
+            codes.append("PARSE_FAILED")
+            outcome["error"] = str(error)
+            return outcome
+        outcome["parse"] = parse
+        outcome["info"] = info
+        outcome["stored_form"] = "Full CREATE statement" if parse["has_create"] else "Body only"
+        outcome["late_binding"] = parse["late_binding"]
+        if parse["wrapped"]:
+            codes.append("BODY_WRAPPED_IN_BRACKETS")
+        if not info["plain"]:
+            starts_with_bracket = parse["tokens"][0].text == "("
+            if not starts_with_bracket:
+                codes.append("BODY_NOT_PLAIN_SELECT")
+            if info["shape"] or starts_with_bracket:
+                codes.append("JOIN_SHAPE")
+            return outcome
+        joins = info["joins"]
+        if info["source"] is None:
+            codes.append("JOIN_SHAPE")
+            return outcome
+        source = dict(info["source"])
+        if not info["has_left_join"]:
+            codes.append("NO_LEFT_JOIN")
+            if info["shape"] or info["other_join"] or info["comma"]:
+                pass
+            elif (
+                source["schema"].lower().endswith(VALIDATED_SUFFIX)
+                and object_types.get((source["schema"].lower(), source["name"].lower())) not in ("VIEW", "MATERIALIZED_VIEW")
+            ):
+                codes.append("ALREADY_DIRECT")
+        if info["shape"] or info["other_join"] or info["comma"] or len(joins) > 1:
+            codes.append("JOIN_SHAPE")
+        source_type = object_types.get((source["schema"].lower(), source["name"].lower()))
+        if not source["schema"].lower().endswith(VALIDATED_SUFFIX):
+            codes.append("SOURCE_NOT_VALIDATED")
+        if source["name"].lower().endswith("_tmp"):
+            codes.append("SOURCE_TMP_TABLE")
+        if "snapshot" in source["schema"].lower() or "snapshot" in source["name"].lower():
+            codes.append("SNAPSHOT_SOURCE")
+        if source_type in ("VIEW", "MATERIALIZED_VIEW"):
+            codes.append("SOURCE_IS_VIEW")
+        if source_type == "NOT_FOUND":
+            codes.append("SOURCE_NOT_FOUND")
+        joined = dict(joins[0]) if joins else {}
+        if joined:
+            prefix = (
+                view_schema[:-len(VALIDATED_SUFFIX)]
+                if view_schema.lower().endswith(VALIDATED_SUFFIX) else None
+            )
+            joined_type = object_types.get(((joined["schema"] or "").lower(), joined["name"].lower()))
+            if (
+                prefix is None or (joined["schema"] or "").lower() != prefix.lower() + "_tts"
+                or joined_type not in (None, "TABLE")
+            ):
+                codes.append("JOIN_NOT_TTS_TABLE")
+            if not condition_is_standard(joined["condition"], source["alias"], joined["alias"]):
+                codes.append("JOIN_CONDITION")
+        if not parse["late_binding"]:
+            codes.append("NO_SCHEMA_BINDING_MISSING")
+        table = source["name"].lower()
+        if view_name.lower() != f"vw_{table}_tmp" or (
+            joined and joined["name"].lower() != table
+        ):
+            codes.append("NAME_MISMATCH")
+        if len(joins) == 1 and not info["shape"] and not info["other_join"] and not info["comma"]:
+            classified = [
+                classify_item(item, source["alias"], joins[0]["alias"])
+                for item in info["items"]
+            ]
+            info["classified"] = classified
+            if any(item["kind"] in ("other_tts", "star", "unqualified") for item in classified):
+                codes.append("OTHER_TTS_COLUMN")
+        return outcome
+
+
+    # ---------------------------------------------------------------------------
+    # Rewrite and column-shape invariant (design sections 8.1 and 8.2)
+    # ---------------------------------------------------------------------------
+    LIMIT0_HEAD = "SELECT * FROM (\n"
+    LIMIT0_TAIL = "\n) q LIMIT 0"
+    OID_CLASS = types.MappingProxyType({
+        16: "boolean", 20: "bigint", 21: "smallint", 23: "integer", 25: "varchar",
+        700: "real", 701: "double", 1042: "char", 1043: "varchar", 1082: "date",
+        1114: "timestamp", 1184: "timestamptz", 1700: "numeric",
+    })
+
+
+    def norm_type(type_text):
+        """Normalise a column type string for exact comparison."""
+        if type_text is None:
+            return ""
+        return re.sub(r"\s*,\s*", ",", re.sub(r"\s+", " ", str(type_text).strip().lower()))
+
+
+    def type_class(type_text):
+        """Reduce a type string to a base class, or None when not recognised."""
+        value = norm_type(type_text)
+        prefixes = (
+            ("character varying", "varchar"), ("varchar", "varchar"), ("text", "varchar"),
+            ("character", "char"), ("char", "char"), ("bpchar", "char"),
+            ("timestamp without time zone", "timestamp"), ("timestamp with time zone", "timestamptz"),
+            ("timestamptz", "timestamptz"), ("timestamp", "timestamp"), ("bigint", "bigint"),
+            ("smallint", "smallint"), ("integer", "integer"), ("int", "integer"),
+            ("numeric", "numeric"), ("decimal", "numeric"), ("boolean", "boolean"),
+            ("date", "date"), ("real", "real"), ("double precision", "double"),
+        )
+        for prefix, name in prefixes:
+            if value.startswith(prefix):
+                return name
+        return None
+
+
+    def format_info_schema_type(record):
+        """Build a format_type-like string from an information_schema.columns row."""
+        data_type = str(record.get("data_type") or "").lower()
+        length = _none_if_na(record.get("character_maximum_length"))
+        precision = _none_if_na(record.get("numeric_precision"))
+        scale = _none_if_na(record.get("numeric_scale"))
+        if data_type in ("character varying", "character") and length is not None:
+            return f"{data_type}({int(length)})"
+        if data_type == "numeric" and precision is not None:
+            return f"numeric({int(precision)},{int(scale or 0)})"
+        return data_type
+
+
+    def build_proposed(view_schema, view_name, outcome, current_columns):
+        """Build the proposed statement in memory (text only, nothing is run).
+
+        Args:
+            view_schema: Redshift schema of the view.
+            view_name: Redshift name of the view.
+            outcome: Result of evaluate_structure with a rewritable body.
+            current_columns: List of dicts with name and type, in column order.
+
+        Returns:
+            Dict with "items" (one descriptor per select item), "select_text",
+            "statement" and "error" (set when a NULL type cannot be read).
+        """
+        info = outcome["info"]
+        parse = outcome["parse"]
+        source = info["source"]
+        items = []
+        new_texts = []
+        error = ""
+        pairs = list(zip(info["items"], info["classified"], strict=True))
+        for position, (item_tokens, item) in enumerate(pairs, start=1):
+            old_text = _join_tokens(item_tokens, parse["source"])
+            null_type = None
+            if item["kind"] == "batch":
+                new_text = f"{source['alias']}.{BATCH_COLUMN} AS {item['alias_text']}"
+            elif item["kind"] == "null":
+                if position <= len(current_columns):
+                    null_type = current_columns[position - 1]["type"]
+                if not null_type:
+                    error = f"no current type at position {position}"
+                    new_text = old_text
+                else:
+                    new_text = f"CAST(NULL AS {null_type}) AS {item['alias_text']}"
+            else:
+                new_text = old_text
+            items.append({
+                "position": position, "kind": item["kind"], "name": item["name"],
+                "old_text": old_text, "new_text": new_text, "null_type": null_type,
+            })
+            new_texts.append(new_text)
+        select_text = "SELECT " + ",\n       ".join(new_texts) + "\nFROM " + source["text"]
+        qualified = _qualified(view_schema, view_name)
+        if parse["wrapped"]:
+            statement = f"CREATE OR REPLACE VIEW {qualified} AS (\n{select_text}\n)"
+        else:
+            statement = f"CREATE OR REPLACE VIEW {qualified} AS\n{select_text}"
+        if parse["late_binding"]:
+            statement += "\nWITH NO SCHEMA BINDING"
+        return {
+            "items": items, "select_text": select_text,
+            "statement": statement + ";", "error": error,
+        }
+
+
+    def compare_shape(items, current_columns, batch_type):
+        """Compare proposed and current columns by position, name and type.
+
+        Args:
+            items: Item descriptors from build_proposed.
+            current_columns: Current columns (name, type), in order.
+            batch_type: Type of the source table's plat_batch_id, or None.
+
+        Returns:
+            Tuple (codes, rows). Rows hold one dict per position for the evidence.
+        """
+        codes = []
+        rows = []
+        if len(items) != len(current_columns):
+            return ["SHAPE_COUNT_DIFFERS"], rows
+        for item, column in zip(items, current_columns, strict=True):
+            current_name = str(column["name"]).lower()
+            current_type = norm_type(column["type"])
+            row = {
+                "position": item["position"], "kind": item["kind"],
+                "current_name": column["name"], "current_type": column["type"],
+                "proposed_text": item["new_text"], "proposed_type": "", "same": True,
+                "note": "",
+            }
+            if item["name"] is None:
+                codes.append("SHAPE_UNVERIFIED")
+                row["same"] = None
+                row["note"] = "the output name cannot be worked out"
+            elif item["name"] != current_name:
+                codes.append("SHAPE_NAME_DIFFERS")
+                row["same"] = False
+                row["note"] = f"proposed name {item['name']}"
+            if item["kind"] == "batch":
+                row["proposed_type"] = batch_type or ""
+                if not batch_type:
+                    codes.append("SHAPE_UNVERIFIED")
+                    row["same"] = None
+                    row["note"] = "the source table's plat_batch_id type was not read"
+                elif norm_type(batch_type) != current_type:
+                    codes.append("SHAPE_TYPE_DIFFERS")
+                    row["same"] = False
+                    row["note"] = "type differs from the current type"
+            elif item["kind"] == "null":
+                row["proposed_type"] = item["null_type"] or ""
+            else:
+                row["proposed_type"] = column["type"]
+                row["note"] = "reads only the unchanged source column"
+            rows.append(row)
+        return codes, rows
+
+
+    def limit0_check(connection, select_text, current_columns):
+        """Ask Redshift for the column metadata of the proposed SELECT (LIMIT 0).
+
+        The query returns no rows and creates nothing. The result can only exclude a
+        view; while LIMIT0_CHECK_PROVEN is False every result is shown as unproven.
+
+        Returns:
+            Dict with "code" (a SHAPE_ code or None), "detail" and "display".
+        """
+        sql = LIMIT0_HEAD + select_text + LIMIT0_TAIL
+        escaped = re.sub(r"(?<![:\\]):(?=\w)", r"\\:", sql)
+        outcome = {"code": None, "detail": "matches", "sql": sql}
+        description = None
+        try:
+            result = connection.execute(text(escaped))
+            cursor = getattr(result, "cursor", None)
+            description = getattr(cursor, "description", None)
+            result.close()
+        except exc.SQLAlchemyError as error:
+            connection.rollback()
+            outcome["code"] = "SHAPE_UNVERIFIED"
+            reported = str(getattr(error, "orig", error)).strip().splitlines()
+            outcome["detail"] = f"error: {type(error).__name__}: {(reported[0] if reported else '')[:200]}"
+        if outcome["code"] is None and not description:
+            outcome["code"] = "SHAPE_UNVERIFIED"
+            outcome["detail"] = "the driver returned no column description"
+        elif outcome["code"] is None:
+            names = [str(entry[0]).lower() for entry in description]
+            if len(names) != len(current_columns):
+                outcome["code"] = "SHAPE_COUNT_DIFFERS"
+                outcome["detail"] = f"{len(names)} columns, current {len(current_columns)}"
+            elif names != [str(column["name"]).lower() for column in current_columns]:
+                outcome["code"] = "SHAPE_NAME_DIFFERS"
+                outcome["detail"] = "column names differ"
+            else:
+                for entry, column in zip(description, current_columns, strict=True):
+                    reported = OID_CLASS.get(entry[1])
+                    wanted = type_class(column["type"])
+                    if reported is not None and wanted is not None and reported != wanted:
+                        outcome["code"] = "SHAPE_TYPE_DIFFERS"
+                        outcome["detail"] = f"column {entry[0]}: {reported} against {wanted}"
+                        break
+        outcome["display"] = (
+            LIMIT0_UNPROVEN_TEXT if not LIMIT0_CHECK_PROVEN else outcome["detail"]
+        )
+        return outcome
+
+
+    # ---------------------------------------------------------------------------
+    # Selection (design section 5.3)
+    # ---------------------------------------------------------------------------
+    EXISTENCE_CODES = types.MappingProxyType({
+        STATUS_NOT_FOUND: "NOT_FOUND",
+        STATUS_NO_SCHEMA: "SCHEMA_NOT_FOUND",
+        STATUS_NO_SCHEMA_ACCESS: "NO_SCHEMA_ACCESS",
+        STATUS_NO_ACCESS: "PRESENT_NO_ACCESS",
+        STATUS_AMBIGUOUS: "AMBIGUOUS_CASE",
+    })
+    OVERRIDE_BY_VIEW_ONLY = (
+        "SCHEMA_NOT_VALIDATED", "SOURCE_NOT_VALIDATED", "SOURCE_TMP_TABLE",
+        "SNAPSHOT_SOURCE", "SOURCE_IS_VIEW", "JOIN_NOT_TTS_TABLE", "JOIN_CONDITION",
+        "NO_SCHEMA_BINDING_MISSING", "NAME_MISMATCH", "BODY_WRAPPED_IN_BRACKETS",
+    )
+    INCLUDE_RANK = types.MappingProxyType({"user": 2, "hardcoded": 1})
+
+
+    def _entry_label(entry):
+        return f"{entry['param']} {entry['text']} ({entry['source']})"
+
+
+    def _beats(include_entry, exclude_rank, exclude_level):
+        rank = INCLUDE_RANK[include_entry["source"]]
+        level = "view" if include_entry["param"] == "include_views" else "schema"
+        if rank != exclude_rank:
+            return rank > exclude_rank
+        return level == "view" and exclude_level == "schema"
+
+
+    def mark_entry_matches(entries, schemas, views):
+        """Record which entries matched anything, for the 'matched nothing' note."""
+        for param_name, entry_list in entries.items():
+            for entry in entry_list:
+                if param_name.endswith("_views"):
+                    entry["matched"] = any(
+                        entry_matches(entry, schema, view) for schema, view in views
+                    )
+                else:
+                    entry["matched"] = any(entry_matches(entry, schema) for schema in schemas)
+
+
+    def _override_labels(overridden, overriders):
+        """Labels of the include entries that overrode a reason, without repeats."""
+        labels = [
+            f"{include['param']} {include['text']}"
+            for code in overridden
+            for include in overriders[code]
+        ]
+        return list(dict.fromkeys(labels))
+
+
+    def _conflict_labels(includes, excludes):
+        """One label per include entry set against one exclude entry."""
+        return [
+            f"{_entry_label(include)} against {_entry_label(exclude)}"
+            for include in includes
+            for exclude in excludes
+        ]
+
+
+    def decide(schema, view, codes, entries):
+        """Decide whether one candidate view is included.
+
+        Args:
+            schema: Schema of the view (actual Redshift name when found).
+            view: View name.
+            codes: Reason codes from the existence and structure checks (and the
+                column check when it has run).
+            entries: Selection entries by parameter name (user and built-in).
+
+        Returns:
+            Decision dict: outcome, non_overridable, overridable, overridden,
+            remaining, explicit_entries, conflicts and counted_under.
+        """
+        all_codes = list(dict.fromkeys(codes))
+        matched = {
+            param_name: [entry for entry in entry_list if entry_matches(entry, schema, view)]
+            for param_name, entry_list in entries.items()
+        }
+        exclude_entries = {}
+        for entry in matched["exclude_views"]:
+            if is_blanket(entry):
+                code = "USER_EXCLUDE_ALL" if entry["source"] == "user" else "HARDCODED_EXCLUDE_ALL"
+            else:
+                code = "USER_EXCLUDE_VIEW" if entry["source"] == "user" else "HARDCODED_EXCLUDE_VIEW"
+            exclude_entries.setdefault(code, []).append(entry)
+        for entry in matched["exclude_schemas"]:
+            code = "USER_EXCLUDE_SCHEMA" if entry["source"] == "user" else "HARDCODED_EXCLUDE_SCHEMA"
+            exclude_entries.setdefault(code, []).append(entry)
+        if any(marker in schema.lower() for marker in SCHEMA_EXCLUDE_MARKERS):
+            exclude_entries.setdefault("SCHEMA_MARKER", [])
+        if not schema.lower().endswith(VALIDATED_SUFFIX):
+            all_codes.append("SCHEMA_NOT_VALIDATED")
+        all_codes.extend(code for code in exclude_entries if code not in all_codes)
+        includes = matched["include_views"] + matched["include_schemas"]
+        explicit_entries = matched["include_views"]
+        blanket_overriders = [entry for entry in explicit_entries if entry["text"] != BLANKET_ENTRY]
+        conflicts = []
+        overridden = []
+        overriders = {}
+        for code in dict.fromkeys(all_codes):
+            if code in NON_OVERRIDABLE_CODES:
+                if code == "USER_EXCLUDE_VIEW":
+                    conflicts.extend(_conflict_labels(explicit_entries, exclude_entries[code]))
+                continue
+            if code in BLANKET_CODES:
+                # Only a matching include_views entry overrides a blanket (design 5.3):
+                # a user blanket needs a user entry; include_schemas and an include
+                # that is itself *.* never override it.
+                winners = [
+                    entry
+                    for entry in blanket_overriders
+                    if code == "HARDCODED_EXCLUDE_ALL" or entry["source"] == "user"
+                ]
+                if winners:
+                    overridden.append(code)
+                    overriders[code] = winners
+                else:
+                    conflicts.extend(_conflict_labels(explicit_entries, exclude_entries[code]))
+                continue
+            if code in SCHEMA_RULE_RANK:
+                rank, level = SCHEMA_RULE_RANK[code]
+                winners = [include for include in includes if _beats(include, rank, level)]
+                if winners:
+                    overridden.append(code)
+                    overriders[code] = winners
+                else:
+                    label = exclude_entries.get(code) or []
+                    for include in includes:
+                        conflicts.extend(
+                            f"{_entry_label(include)} against {_entry_label(exclude)}"
+                            for exclude in label
+                        )
+                continue
+            if code in OVERRIDE_BY_VIEW_ONLY and explicit_entries:
+                overridden.append(code)
+                overriders[code] = explicit_entries
+        non_overridable = [code for code in all_codes if code in NON_OVERRIDABLE_CODES]
+        overridable = [code for code in all_codes if code not in NON_OVERRIDABLE_CODES]
+        remaining = non_overridable + [code for code in overridable if code not in overridden]
+        explicit_used = bool(overridden)  # any include entry that overrode a reason: "Included by User"
+        if remaining:
+            outcome = OUTCOME_EXCLUDED
+        elif explicit_used:
+            outcome = OUTCOME_EXPLICIT
+        else:
+            outcome = OUTCOME_INCLUDED
+        counted_under = ""
+        if remaining:
+            counted_under = min(
+                (CODE_NAME[code] for code in remaining), key=lambda name: REASON_RANK[name],
+            )
+        return {
+            "outcome": outcome, "non_overridable": non_overridable,
+            "overridable": overridable, "overridden": overridden, "remaining": remaining,
+            "explicit_entries": [entry["text"] for entry in explicit_entries],
+            "override_entries": _override_labels(overridden, overriders),
+            "conflicts": list(dict.fromkeys(conflicts)), "counted_under": counted_under,
+        }
+
+
+    def reason_names(codes):
+        """Plain reason names for codes, in vocabulary order, without repeats."""
+        names = {CODE_NAME[code] for code in codes if code in CODE_NAME}
+        return sorted(names, key=lambda name: REASON_RANK[name])
+
+
+    def coded_names(codes):
+        """Plain names each followed by its codes in brackets (evidence part)."""
+        grouped = {}
+        for code in codes:
+            grouped.setdefault(CODE_NAME.get(code, code), []).append(code)
+        return [
+            f"{name} ({', '.join(group)})"
+            for name, group in sorted(grouped.items(), key=lambda item: REASON_RANK.get(item[0], 99))
+        ]
+
+
+    # ---------------------------------------------------------------------------
+    # Generated files (design section 8.3)
+    # ---------------------------------------------------------------------------
+    VIEW_MARK_RE = re.compile(r"^-- \(\s*\d+\) (\S+)$", re.MULTILINE)
+
+
+    def _file_safe(name):
+        return re.sub(r"[^A-Za-z0-9_]", "_", name)
+
+
+    def current_statement(view_schema, view_name, parse_info, definition):
+        """Return the Current-file statement for one view (exactly what Redshift holds)."""
+        body = definition.rstrip()
+        if not parse_info["has_create"]:
+            body = f"CREATE OR REPLACE VIEW {_qualified(view_schema, view_name)} AS\n" + body.lstrip("\n")
+        if not body.endswith(";"):
+            body += ";"
+        return body
+
+
+    def _file_header(file_record, environment, workflow_name, stamp_text, kind, other_path):
+        description = (
+            FILE_HEADER_DESCRIPTION if kind == "Proposed"
+            else f"Rollback of {file_record['proposed_name']}"
+        )
+        other_label = "Rollback file " if kind == "Proposed" else "Proposed file "
+        return "\n".join([
+            "/*",
+            f"Description   :: {description}",
+            f"Schema        :: {file_record['schema']}",
+            f"Views         :: {file_record['views_in_file']} (file {file_record['part']} of {file_record['parts']})",
+            f"Environment   :: {environment} (liquibase-bondi/redshift/{ENV_INFO[environment][1]})",
+            f"Generated by  :: {workflow_name}, {stamp_text}",
+            f"{other_label}:: {other_path}",
+            "*/",
+            "",
+        ])
+
+
+    def build_files(included, run_time, environment, workflow_name):
+        """Group included views into Current and Proposed file pairs.
+
+        Args:
+            included: List of dicts with schema, view, current, proposed, note.
+            run_time: Run start as a datetime (UTC).
+            environment: evn, evt or evp.
+            workflow_name: Name written into the header.
+
+        Returns:
+            List of file records, ordered by schema and part. Current file k and
+            Proposed file k hold the same views in the same order.
+        """
+        stamp = run_time.strftime("%d%m%Y%H%M%S")
+        stamp_text = run_time.strftime("%d-%m-%Y %H:%M:%S UTC")
+        by_schema = collections.defaultdict(list)
+        for item in included:
+            by_schema[item["schema"]].append(item)
+        files = []
+        used_names = set()
+        for schema in sorted(by_schema, key=lambda name: (name.lower(), name)):
+            views = sorted(by_schema[schema], key=lambda item: item["view"].lower())
+            chunks = [
+                views[start:start + MAX_VIEWS_PER_FILE]
+                for start in range(0, len(views), MAX_VIEWS_PER_FILE)
+            ]
+            for part, chunk in enumerate(chunks, start=1):
+                suffix = f"_p{part}" if len(chunks) > 1 else ""
+                base = f"{_file_safe(schema)}_{len(chunk)}{suffix}"
+                duplicate = 1
+                while base.lower() in used_names:
+                    duplicate += 1
+                    base = f"{_file_safe(schema)}_{len(chunk)}{suffix}_d{duplicate}"
+                used_names.add(base.lower())
+                record = {
+                    "schema": schema, "part": part, "parts": len(chunks),
+                    "views_in_file": len(chunk), "views": [item["view"] for item in chunk],
+                    "proposed_name": f"tmp_view_remediat_{base}.sql",
+                    "current_name": f"current-ddl-{stamp}_{base}.sql",
+                }
+                for kind in ("Proposed", "Current"):
+                    other_dir, other_name = (
+                        (CURRENT_DIR_NAME, record["current_name"]) if kind == "Proposed"
+                        else (PROPOSED_DIR_NAME, record["proposed_name"])
+                    )
+                    lines = _file_header(
+                        record, environment, workflow_name, stamp_text, kind,
+                        f"{other_dir}/{other_name}",
+                    ).split("\n")
+                    marks = []
+                    statement_lines = set()
+                    for number, item in enumerate(chunk, start=1):
+                        mark = f"-- ({number:>2}) {item['schema']}.{item['view']}"
+                        marks.append((len(lines), f"{item['schema']}.{item['view']}", mark))
+                        lines.append(mark)
+                        if item["note"]:
+                            lines.append(item["note"])
+                        statement = item["current"] if kind == "Current" else item["proposed"]
+                        statement_lines.update(statement.split("\n"))
+                        lines.extend(statement.split("\n"))
+                        lines.append("")
+                    record[kind.lower() + "_text"] = "\n".join(lines)
+                    record[kind.lower() + "_marks"] = marks
+                    record[kind.lower() + "_statement_lines"] = statement_lines
+                files.append(record)
+        return files
+
+
+    def file_views(file_text):
+        """Return every line in a file that looks like a view mark, in order."""
+        return VIEW_MARK_RE.findall(file_text)
+
+
+    def planned_views(record):
+        return [f"{record['schema']}.{view}" for view in record["views"]]
+
+
+    def record_problems(record):
+        """Return the problems of one Current and Proposed pair; empty when it is sound.
+
+        The marks written at generation time (line index and text) must still be in
+        place and in the planned order. Any other line that looks like a mark must
+        be a comment that belongs to a view definition; an extra or repeated mark
+        is a problem.
+        """
+        problems = []
+        expected = planned_views(record)
+        names = {}
+        for kind in ("current", "proposed"):
+            lines = record[kind + "_text"].split("\n")
+            marks = record[kind + "_marks"]
+            names[kind] = [mark[1] for mark in marks]
+            if names[kind] != expected:
+                problems.append(f"{record[kind + '_name']} is not in the planned order")
+            for mark in marks:
+                if mark[0] >= len(lines) or lines[mark[0]] != mark[2]:
+                    problems.append(f"{record[kind + '_name']} has a changed view mark")
+            mark_indexes = {mark[0] for mark in marks}
+            for index, line in enumerate(lines):
+                if (
+                    VIEW_MARK_RE.fullmatch(line) and index not in mark_indexes
+                    and line not in record[kind + "_statement_lines"]
+                ):
+                    problems.append(f"{record[kind + '_name']} has an extra view mark: {line}")
+        if names["current"] != names["proposed"]:
+            problems.append(f"{record['current_name']} and {record['proposed_name']} list different views")
+        return problems
+
+
+    def verify_file_pairs(files):
+        """Return a list of problems; empty when every pair lists the same views in order."""
+        problems = []
+        for record in files:
+            problems.extend(record_problems(record))
+        return problems
+
+
+    # ---------------------------------------------------------------------------
+    # Pipeline: connection, identity, and the Redshift stages
+    # ---------------------------------------------------------------------------
+    class FileOrderError(Exception):
+        """Raised when a Current and a Proposed file do not list the same views."""
+
+
+    def find_missing_variables(environ):
+        """Return the names of required environment variables that are missing or empty."""
+        return [name for name in REQUIRED_ENV_VARS if not environ.get(name)]
+
+
+    def use_redshift_dialect():
+        """True when Redshift connections must use the redshift+psycopg2 driver.
+
+        That is SQLAlchemy 2.x with sqlalchemy-redshift installed. With SQLAlchemy
+        1.4 the generic postgresql driver skips the statement Redshift rejects
+        (it reports itself as PostgreSQL 8.0.2), so it is kept there.
+        """
+        try:
+            major_version = int(SQLALCHEMY_VERSION.split(".")[0])
+        except ValueError:
+            return False
+        return HAS_REDSHIFT_DIALECT and major_version >= 2
+
+
+    def build_connection_url(prefix, environ, port_number):
+        """Build the SQLAlchemy URL for the Redshift connection from the environment."""
+        driver = DB_DRIVER_NAME
+        query = {}
+        if prefix == "REDSHIFT" and use_redshift_dialect():
+            driver = REDSHIFT_DRIVER_NAME
+            query = {"sslmode": "require"}
+        return URL.create(
+            driver, username=environ[f"{prefix}_USERNAME"],
+            password=environ[f"{prefix}_PASSWORD"], host=environ[f"{prefix}_ENDPOINT"],
+            port=port_number, database=environ[f"{prefix}_DBNAME"], query=query,
+        )
+
+
+    def _open_connection(stack, prefix, environ):
+        try:
+            port_number = int(environ[f"{prefix}_PORT"])
+        except ValueError:
+            LOG.error("%s_PORT is not a number", prefix)
+            sys.exit(1)
+        url = build_connection_url(prefix, environ, port_number)
+        engine = create_engine(url, future=True)
+        stack.callback(engine.dispose)
+        try:
+            connection = engine.connect()
+        except exc.SQLAlchemyError as error:
+            LOG.error("%s connection failed: %s: %s", prefix, type(error).__name__, _redact(error, environ))
+            sys.exit(1)
+        stack.callback(connection.close)
+        return connection
+
+
+    def _check_connection(connection, prefix, environ):
+        try:
+            _read_query(connection, HEALTH_CHECK_SQL)
+        except exc.SQLAlchemyError as error:
+            LOG.error("%s SELECT 1 failed: %s: %s", prefix, type(error).__name__, _redact(error, environ))
+            sys.exit(1)
+        LOG.info("%s connection ready", prefix)
+
+
+    def _read_user(connection, sql):
+        frame = _read_query(connection, sql)
+        if frame.empty:
+            return UNKNOWN_TEXT, None
+        return str(frame.iloc[0, 0]), _to_flag(frame.iloc[0, 1])
+
+
+    def _read_case_setting(connection):
+        try:
+            frame = _read_query(connection, REDSHIFT_CASE_SQL)
+        except exc.SQLAlchemyError as error:
+            connection.rollback()
+            LOG.warning("Cannot read enable_case_sensitive_identifier: %s", type(error).__name__)
+            return UNKNOWN_TEXT
+        if frame.empty:
+            return UNKNOWN_TEXT
+        return str(frame.iloc[0, 0])
+
+
+    def read_identity(rs_conn, environ, environment, run_time):
+        """Read who is connected, the case setting and the run labels."""
+        rs_user, rs_super = _read_user(rs_conn, REDSHIFT_IDENTITY_SQL)
+        workflow_name = environ.get("WORKFLOW_NAME") or environ.get("ARGO_WORKFLOW_NAME") or UNKNOWN_TEXT
+        return {
+            "run_time": run_time, "environment": environment,
+            "workflow_name": workflow_name,
+            "redshift_endpoint": environ["REDSHIFT_ENDPOINT"], "redshift_dbname": environ["REDSHIFT_DBNAME"],
+            "redshift_user": rs_user, "redshift_superuser": rs_super,
+            "case_sensitive": _read_case_setting(rs_conn),
+        }
+
+
+    def stage_definitions(rs_conn, query_log, candidates):
+        """R3 definitions for the evaluated views that Redshift found and the run user can read."""
+        pairs = [
+            (item["schema"], item["view"])
+            for item in candidates
+            if item["evaluated"] and item["status"] == STATUS_PRESENT
+        ]
+        if not pairs:
+            return
+        rows = run_batched(rs_conn, query_log, "R3", "View definitions", pairs, lambda batch: _cte_parts(
+            "want", [("schema_name", "VARCHAR"), ("object_name", "VARCHAR")], batch, "d",
+            R3_DEF_BODY, R3_DEF_ORDER, R3_DEF_COUNT_BODY,
+        ))
+        found = {(row["schema_name"], row["object_name"]): row["definition"] for row in rows}
+        for item in candidates:
+            if item["evaluated"]:
+                item["definition"] = found.get((item["schema"], item["view"]))
+
+
+    def stage_structure(rs_conn, query_log, candidates, entries):
+        """R4, the structure checks C1-C17 and the second selection pass."""
+        wanted = set()
+        for item in candidates:
+            if item["evaluated"] and item["definition"]:
+                with contextlib.suppress(ParseError):
+                    wanted |= referenced_objects(tokenize(item["definition"]))
+        object_types = {}
+        if wanted:
+            rows = run_batched(rs_conn, query_log, "R4", "Objects the definitions read", sorted(wanted), lambda batch: _cte_parts(
+                "want", [("schema_name", "VARCHAR"), ("object_name", "VARCHAR")], batch, "o", R4_BODY, R4_ORDER,
+            ))
+            for row in rows:
+                key = (row["schema_name"].lower(), row["object_name"].lower())
+                object_types[key] = min(object_types.get(key, row["object_type"]), row["object_type"])
+            for key in wanted:
+                object_types.setdefault(key, "NOT_FOUND")
+        for item in candidates:
+            if not item["evaluated"]:
+                continue
+            existence = EXISTENCE_CODES.get(item["status"])
+            item["codes"] = [existence] if existence else []
+            if item["status"] == STATUS_PRESENT:
+                item["structure"] = evaluate_structure(
+                    item["schema"], item["view"], item["definition"], object_types,
+                )
+                item["codes"] += item["structure"]["codes"]
+                info = item["structure"]["info"]
+                if info and info.get("source"):
+                    item["source_type"] = object_types.get(
+                        (info["source"]["schema"].lower(), info["source"]["name"].lower()),
+                    )
+            item["decision"] = decide(item["schema"], item["view"], item["codes"], entries)
+        return object_types
+
+
+    def _column_records(rows):
+        grouped = collections.defaultdict(list)
+        for row in rows:
+            grouped[(row["schema_name"], row["object_name"])].append(row)
+        return {
+            key: [
+                {"name": item["col_name"], "type": item["col_type"]}
+                for item in sorted(items, key=lambda entry: int(entry["col_num"]))
+            ]
+            for key, items in grouped.items()
+        }
+
+
+    def _read_current_columns(rs_conn, query_log, in_play):
+        columns = {}
+        late = [item for item in in_play if item["structure"]["late_binding"]]
+        ordinary = [item for item in in_play if not item["structure"]["late_binding"]]
+        if late:
+            wanted = {(item["schema"], item["view"]) for item in late}
+            list_sql, params = _in_list("s", sorted({item["schema"] for item in late}))
+            body = R3_LB_BODY.format(schema_list=list_sql)
+            rows = run_counted(rs_conn, query_log, "R3C", "Current columns of late-binding views", {
+                "params": params, "body": body, "order": R3_LB_ORDER,
+            })
+            columns.update(_column_records([
+                row for row in rows if (row["schema_name"], row["object_name"]) in wanted
+            ]))
+        if ordinary:
+            rows = run_batched(
+                rs_conn, query_log, "R3A", "Current columns of ordinary views",
+                [(item["schema"], item["view"]) for item in ordinary], lambda batch: _cte_parts(
+                    "want", [("schema_name", "VARCHAR"), ("object_name", "VARCHAR")], batch, "c",
+                    R3_ATTR_BODY, R3_ATTR_ORDER,
+                ),
+            )
+            columns.update(_column_records(rows))
+        return columns
+
+
+    def stage_shape(rs_conn, query_log, candidates, entries):
+        """Column-shape check for the views still in play, then the final selection."""
+        in_play = [item for item in candidates if item["decision"]["outcome"] != OUTCOME_EXCLUDED]
+        columns = _read_current_columns(rs_conn, query_log, in_play) if in_play else {}
+        ready = []
+        for item in in_play:
+            current = columns.get((item["schema"], item["view"]))
+            item["current_columns"] = current or []
+            info = item["structure"]["info"]
+            if not current:
+                item["codes"].append("COLUMN_TYPE_UNKNOWN")
+                continue
+            if not info or "classified" not in info:
+                item["codes"].append("PARSE_FAILED")
+                continue
+            proposed = build_proposed(item["schema"], item["view"], item["structure"], current)
+            item["proposed"] = proposed
+            if proposed["error"]:
+                item["codes"].append("COLUMN_TYPE_UNKNOWN")
+                continue
+            ready.append(item)
+        batch_types = {}
+        if ready:
+            wanted = sorted({(item["structure"]["info"]["source"]["schema"].lower(),
+                              item["structure"]["info"]["source"]["name"].lower(),
+                              item["structure"]["info"]["source"]["name"]) for item in ready})
+            def r5_parts(batch):
+                list_sql, params = _in_list("b", sorted({item[0] for item in batch}))
+                table_sql, table_params = _in_list("t", sorted({name for item in batch for name in item[1:]}))
+                params.update(table_params)
+                return {
+                    "params": params, "body": R5_BODY.format(schema_list=list_sql, table_list=table_sql),
+                    "order": R5_ORDER,
+                }
+            rows = run_batched(rs_conn, query_log, "R5", "Source table plat_batch_id types", wanted, r5_parts)
+            wanted_set = {item[:2] for item in wanted}
+            for row in rows:
+                key = (row["schema_name"].lower(), row["object_name"].lower())
+                if key in wanted_set:
+                    batch_types[key] = format_info_schema_type(row)
+        passed = 0
+        for item in ready:
+            source = item["structure"]["info"]["source"]
+            key = (source["schema"].lower(), source["name"].lower())
+            codes, rows = compare_shape(
+                item["proposed"]["items"], item["current_columns"], batch_types.get(key),
+            )
+            item["shape_rows"] = rows
+            item["batch_type"] = batch_types.get(key)
+            if codes:
+                item["codes"].extend(codes)
+                continue
+            result = limit0_check(rs_conn, item["proposed"]["select_text"], item["current_columns"])
+            item["limit0"] = result
+            if result["code"]:
+                item["codes"].append(result["code"])
+            passed += 1
+            if passed % 100 == 0:
+                LOG.info("LIMIT 0 column check: %s views done", passed)
+        for item in candidates:
+            if item["evaluated"]:
+                item["decision"] = decide(item["schema"], item["view"], item["codes"], entries)
+
+
+    def stage_files(candidates, run_time, environment, workflow_name):
+        """Build the Current and Proposed files for the included views."""
+        included = []
+        for item in candidates:
+            decision = item["decision"]
+            if decision["outcome"] == OUTCOME_EXCLUDED:
+                continue
+            note = ""
+            if decision["outcome"] == OUTCOME_EXPLICIT:
+                note = (
+                    "-- included by an explicit view entry: "
+                    + ", ".join(decision["explicit_entries"] or decision["override_entries"])
+                    + "; overridden: " + ", ".join(reason_names(decision["overridden"]))
+                )
+            included.append({
+                "schema": item["schema"], "view": item["view"], "note": note,
+                "current": current_statement(
+                    item["schema"], item["view"], item["structure"]["parse"], item["definition"],
+                ),
+                "proposed": item["proposed"]["statement"],
+            })
+        files = build_files(included, run_time, environment, workflow_name)
+        problems = verify_file_pairs(files)
+        if problems:
+            raise FileOrderError("; ".join(problems))
+        return files
+
+
+    # ---------------------------------------------------------------------------
+    # Report values (design sections 4.3, 7.3, 9.3)
+    # ---------------------------------------------------------------------------
+    def _table(headers, rows):
+        head = "".join(f"<th>{header}</th>" for header in headers)
+        body = "\n".join(
+            "<tr>" + "".join(f"<td>{value}</td>" for value in row) + "</tr>" for row in rows
+        )
+        return f"<table>\n<thead><tr>{head}</tr></thead>\n<tbody>\n{body}\n</tbody>\n</table>"
+
+
+    def _reason_coded(code):
+        return f"{_h(CODE_NAME.get(code, code))} ({_c(code)})"
+
+
+    def _status_coded(code):
+        return f"{_h(STATUS_NAME.get(code) or CODE_NAME.get(code, code))} ({_c(code)})"
+
+
+    def _join_or_none(values, separator="; "):
+        values = [value for value in values if value]
+        return separator.join(values) if values else "None"
+
+
+    def discovered_schemas(state):
+        """Inventory entries of the schemas ending in _validated, in name order."""
+        return [item for item in state["discovery"]["inventory"] if item["role"] == ROLE_DISCOVERED]
+
+
+    def inventory_totals(state):
+        """Totals of the inventory (design section 4.3): never reduced by a filter."""
+        found = discovered_schemas(state)
+        return {
+            "schemas": len(found), "readable": sum(item["readable"] for item in found),
+            "empty": sum(item["views_found"] == 0 for item in found),
+            "views": sum(item["views_found"] for item in found),
+            "named_like": sum(item["named_like"] for item in found),
+            "other": sum(item["role"] == ROLE_ADDED for item in state["discovery"]["inventory"]),
+        }
+
+
+    def views_found_rows(state):
+        """Rows of "Views found by schema": the inventory, then the All schemas row."""
+        found = discovered_schemas(state)
+        totals = inventory_totals(state)
+        rows = [
+            [_c(item["schema"]), "Yes" if item["readable"] else "No", str(item["views_found"]), str(item["named_like"])]
+            for item in found
+        ]
+        rows.append([
+            "<strong>All schemas</strong>", f"{totals['readable']} of {totals['schemas']}",
+            str(totals["views"]), str(totals["named_like"]),
+        ])
+        return rows
+
+
+    def selection_by_schema_rows(state):
+        """Rows of "Selection by schema": one per schema that has candidates or was discovered."""
+        candidates = state["candidates"]
+        files = state["files"]
+        inventory = {item["schema"]: item for item in state["discovery"]["inventory"]}
+        names = {item["schema"] for item in state["discovery"]["inventory"] if item["role"] == ROLE_DISCOVERED}
+        names |= {item["schema"] for item in candidates}
+        rows = []
+        totals = collections.Counter()
+        reason_totals = collections.Counter()
+        for key in sorted(names, key=lambda name: (name.lower(), name)):
+            here = [c for c in candidates if c["schema"] == key]
+            excluded = [c for c in here if c["decision"]["outcome"] == OUTCOME_EXCLUDED]
+            included = [c for c in here if c["decision"]["outcome"] != OUTCOME_EXCLUDED]
+            explicit = [c for c in here if c["decision"]["outcome"] == OUTCOME_EXPLICIT]
+            reasons = collections.Counter(c["decision"]["counted_under"] for c in excluded)
+            proposed_files = sum(1 for f in files if f["schema"] == key)
+            record = inventory.get(key)
+            added = sum(1 for c in here if c["role"] == ROLE_ADDED)
+            if record is not None and record["role"] == ROLE_DISCOVERED:
+                found_cell = str(record["views_found"])
+                totals["found"] += record["views_found"]
+            else:
+                found_cell = f"{NOT_APPLICABLE} (schema not scanned)"
+            reason_totals.update(reasons)
+            rows.append([
+                _c(key), found_cell, str(added), str(len(here)), str(len(excluded)),
+                _join_or_none(
+                    f"{name}: {count}" for name, count in sorted(reasons.items(), key=lambda pair: REASON_RANK[pair[0]])
+                ),
+                str(len(included)), str(len(explicit)), str(proposed_files),
+            ])
+            totals["added"] += added
+            totals["candidates"] += len(here)
+            totals["excluded"] += len(excluded)
+            totals["included"] += len(included)
+            totals["explicit"] += len(explicit)
+            totals["files"] += proposed_files
+        rows.append([
+            "<strong>All schemas</strong>", str(totals["found"]), str(totals["added"]), str(totals["candidates"]),
+            str(totals["excluded"]),
+            _join_or_none(
+                f"{name}: {count}" for name, count in sorted(reason_totals.items(), key=lambda pair: REASON_RANK[pair[0]])
+            ),
+            str(totals["included"]), str(totals["explicit"]), str(totals["files"]),
+        ])
+        return rows
+
+
+    def generated_file_rows(state):
+        """One row per output folder: file count, distinct schemas and views in all its files."""
+        files = state["files"]
+        schemas = {record["schema"] for record in files}
+        views = sum(record["views_in_file"] for record in files)
+        return [
+            [folder, str(len(files)), str(len(schemas)), str(views)]
+            for folder in (PROPOSED_DIR_NAME, CURRENT_DIR_NAME)
+        ]
+
+
+    def _duration_text(seconds):
+        seconds = int(round(seconds))
+        minutes, rest = divmod(seconds, 60)
+        return f"{minutes} min {rest} s" if minutes else f"{rest} s"
+
+
+    def _entries_text(entries, param_name):
+        texts = []
+        for entry in entries[param_name]:
+            if entry["source"] != "user":
+                continue
+            text_value = _c(entry["text"])
+            if is_blanket(entry):
+                text_value += " (blanket exclusion)"
+            texts.append(text_value)
+        return _join_or_none(texts, ", ")
+
+
+    def _builtin_text():
+        lists = {
+            "include schemas": HARDCODED_INCLUDE_SCHEMAS, "exclude schemas": HARDCODED_EXCLUDE_SCHEMAS,
+            "include views": HARDCODED_INCLUDE_VIEWS, "exclude views": HARDCODED_EXCLUDE_VIEWS,
+        }
+        filled = [f"{name}: {', '.join(_c(item) for item in values)}" for name, values in lists.items() if values]
+        first = "Built-in include and exclude lists: " + ("; ".join(filled) if filled else "empty") + "."
+        quoted = [_c(marker) for marker in SCHEMA_EXCLUDE_MARKERS]
+        markers = ", ".join(quoted[:-1]) + " or " + quoted[-1] if len(quoted) > 1 else quoted[0]
+        return f"{first} Schema names containing {markers} are excluded."
+
+
+    def _case_text(value):
+        lowered = str(value).lower()
+        if lowered in ("on", "true"):
+            return "On: names that differ only in upper/lower case are different objects"
+        if lowered in ("off", "false"):
+            return "Off: names that differ only in upper/lower case are the same object"
+        return "Unknown"
+
+
+    def _user_text(flag):
+        return " (superuser)" if flag else ""
+
+
+    def fixed_values(state):
+        """Values for the fixed-measure tables, keyed by table name (label order)."""
+        context = state["context"]
+        candidates = state["candidates"]
+        entries = state["entries"]
+        run_date = context["run_time"].strftime("%d %b %Y %H:%M")
+        totals = inventory_totals(state)
+        decisions = [item["decision"] for item in candidates]
+        excluded = [d for d in decisions if d["outcome"] == OUTCOME_EXCLUDED]
+        included = [d for d in decisions if d["outcome"] != OUTCOME_EXCLUDED]
+        explicit = [d for d in decisions if d["outcome"] == OUTCOME_EXPLICIT]
+        counted = collections.Counter(d["counted_under"] for d in excluded)
+        added = sum(1 for item in candidates if item["role"] == ROLE_ADDED)
+        not_evaluated = sum(1 for item in candidates if not item["evaluated"])
+        matched_nothing = [
+            _c(f"{entry['param']} {entry['text']}")
+            for param_name in PARAM_NAMES
+            for entry in entries[param_name]
+            if not entry["matched"]
+        ]
+        redshift_user = _c(context["redshift_user"]) + _user_text(context["redshift_superuser"])
+        if context["redshift_superuser"]:
+            redshift_user += ", so access results do not show a business user's access"
+        overlap = collections.Counter()
+        overridden_counts = collections.Counter()
+        for item in candidates:
+            decision = item["decision"]
+            applied = {CODE_NAME[code] for code in decision["non_overridable"] + decision["overridable"] if code in CODE_NAME}
+            overlap.update(applied)
+            still_excluding = {CODE_NAME[code] for code in decision["remaining"] if code in CODE_NAME}
+            overridden_counts.update(
+                {CODE_NAME[code] for code in decision["overridden"] if code in CODE_NAME} - still_excluding,
+            )
+        by_reason = []
+        for name in REASONS:
+            cell = str(overlap[name])
+            if overridden_counts[name]:
+                cell += f" ({overridden_counts[name]} overridden)"
+            by_reason.append(cell)
+        return {
+            "Run details": [
+                run_date, _duration_text(state["duration"]), _c(context["workflow_name"]),
+                f"{_c(context['redshift_endpoint'])}, database {_c(context['redshift_dbname'])}, user {redshift_user}",
+                _case_text(context["case_sensitive"]),
+                (f"Include schemas: {_entries_text(entries, 'include_schemas')}. "
+                 f"Exclude schemas: {_entries_text(entries, 'exclude_schemas')}. "
+                 f"Include views: {_entries_text(entries, 'include_views')}. "
+                 f"Exclude views: {_entries_text(entries, 'exclude_views')}."),
+                _builtin_text(), _join_or_none(matched_nothing, ", "),
+                _c(f"liquibase-bondi/redshift/{ENV_INFO[context['environment']][1]}"),
+            ],
+            "Summary": [
+                run_date, str(totals["schemas"]), str(totals["views"]), str(added), str(len(candidates)),
+                str(len(excluded)), str(len(included)), str(len(explicit)),
+                f"{len(state['files'])} / {len(state['files'])}",
+            ],
+            "Schema discovery summary": [
+                run_date, str(totals["schemas"]), str(totals["readable"]), str(totals["empty"]),
+                str(totals["views"]), str(totals["named_like"]), str(totals["other"]),
+            ],
+            "Exclusion steps": (
+                [run_date, str(len(candidates))] + [str(counted[name]) for name in REASONS]
+                + [str(len(included)), str(len(explicit)), str(not_evaluated)]
+            ),
+            "Exclusions by reason": [run_date] + by_reason,
+        }
+
+
+    def shared_tables_html(state):
+        """The eight shared tables for one environment (Part A)."""
+        environment = state["context"]["environment"]
+        label = ENV_INFO[environment][0]
+        run_date = state["context"]["run_time"].strftime("%d %b %Y %H:%M")
+        values = fixed_values(state)
+        parts = []
+        for name, labels in FIXED_TABLES:
+            parts.append(f"<h3>{name}</h3>")
+            if name in TABLE_NOTES:
+                parts.append(f"<p>{TABLE_NOTES[name]}</p>")
+            parts.append(_table(
+                ["Measure", label], [[measure, value] for measure, value in zip(labels, values[name], strict=True)],
+            ))
+        grouped = {
+            "Views found by schema": views_found_rows(state),
+            "Selection by schema": selection_by_schema_rows(state),
+            "Generated files": generated_file_rows(state),
+        }
+        for name, headers in GROUPED_TABLES:
+            parts.append(f"<h3>{name}</h3>")
+            if name in TABLE_NOTES:
+                parts.append(f"<p>{TABLE_NOTES[name]}</p>")
+            rows = [[environment, run_date] + row for row in grouped[name]]
+            if not rows:
+                rows = [[environment, run_date] + ["None"] + [NOT_APPLICABLE] * (len(headers) - 3)]
+            parts.append(_table(headers, rows))
+        return "\n".join(parts)
+
+
+    # ---------------------------------------------------------------------------
+    # Evidence (Part B)
+    # ---------------------------------------------------------------------------
+    def _evidence(title, intro, item=None, result=None, after=None):
+        parts = [f"<h3>{title}</h3>", f"<p>{intro}</p>"]
+        if item is not None:
+            if item["count_sql"] is not None:
+                if len(item["count_sql"]) <= 3000:
+                    parts.append(f"<pre>{_h(item['count_sql'])}</pre>")
+                else:
+                    parts.append(
+                        "<p>The count query is the data query below without its ORDER BY, "
+                        "wrapped as SELECT COUNT(*) FROM ( ... ) q, with the same list of "
+                        "values.</p>"
+                    )
+            parts.append(f"<pre>{_h(item['data_sql'])}</pre>")
+            parts.append(
+                f"<p>Count check: {_plural(item['count'], 'row')} expected, {item['fetched']} fetched"
+                + ("." if item["count"] == item["fetched"] else ". The data changed between the two queries; re-run for a consistent snapshot.")
+                + "</p>"
+            )
+        if result:
+            parts.append(result)
+        if after:
+            parts.append(f"<p>{after}</p>")
+        return "\n".join(parts)
+
+
+    def explicit_entry_rows(state):
+        """One summary per include_views entry: what it matched and what became of it (design 9.4)."""
+        candidates = state["candidates"]
+        schema_names = [
+            row["schema_name"] for row in state["discovery"]["schemas"] if not is_system_schema(row["schema_name"])
+        ]
+        rows = []
+        for entry in state["entries"]["include_views"]:
+            matches = [
+                c for c in candidates if c["role"] != ROLE_NOT_FOUND and entry_matches(entry, c["schema"], c["view"])
+            ]
+            missing = [
+                c for c in candidates if c["role"] == ROLE_NOT_FOUND and entry_matches(entry, c["schema"], c["view"])
+            ]
+            reasons = collections.Counter(
+                c["decision"]["counted_under"] for c in matches if c["decision"]["outcome"] == OUTCOME_EXCLUDED
+            )
+            rows.append({
+                "entry": entry["text"], "source": entry["source"],
+                "kind": "exact" if is_exact_entry(entry) else "pattern",
+                "schemas_matched": sum(1 for name in schema_names if entry["schema_re"].fullmatch(name.lower())),
+                "views_matched": len(matches),
+                "included": sum(1 for c in matches if c["decision"]["outcome"] != OUTCOME_EXCLUDED),
+                "excluded": sum(reasons.values()),
+                "excluded_reasons": "; ".join(
+                    f"{name}: {count}" for name, count in sorted(reasons.items(), key=lambda pair: REASON_RANK[pair[0]])
+                ),
+                "not_found": len(missing),
+            })
+        return rows
+
+
+    def _schema_evidence(state):
+        roles = {item["schema"]: item["role"] for item in state["discovery"]["inventory"]}
+        rows = [
+            [_c(row["schema_name"]), "Yes" if row["schema_name"].lower().endswith(VALIDATED_SUFFIX) else "No",
+             "Yes" if _to_flag(row["schema_access"]) else "No", _h(roles.get(row["schema_name"], "Not used"))]
+            for row in state["discovery"]["schemas"]
+        ]
+        return _evidence(
+            "Evidence for schema discovery",
+            f"Every schema in Redshift, with the run user's USAGE right. A schema is discovered when its name ends in {_c(VALIDATED_SUFFIX)} "
+            "(any letter case). Other schemas are used only when an include_views entry names them.",
+            state["query_log"].get("S1"),
+            _table(["Schema", f"Ends in {VALIDATED_SUFFIX}", "Readable by the run user", "Use in this run"], rows),
+        )
+
+
+    def _views_evidence(state):
+        rows = [
+            [_c(item["schema"]), _h(item["role"]), "Yes" if item["readable"] else "No", str(item["views_found"]),
+             str(item["named_like"]), str(item["added"])]
+            for item in state["discovery"]["inventory"]
+        ]
+        return _evidence(
+            "Evidence for views found",
+            "The views of the discovered schemas (the inventory, never reduced by a parameter) and of the schemas an include_views entry added. "
+            "Tables and materialized views are not views and are not counted.",
+            state["query_log"].get("V1"),
+            _table(["Schema", "Use in this run", "Readable by the run user", "Views found", "Of these, named like vw_<name>_tmp",
+                    "Views added by include_views"], rows),
+        )
+
+
+    def _entry_evidence(state):
+        rows = [
+            [_c(row["entry"]), _h(row["source"]), row["kind"], str(row["schemas_matched"]), str(row["views_matched"]),
+             str(row["included"]), f"{row['excluded']}" + (f" ({_h(row['excluded_reasons'])})" if row["excluded_reasons"] else ""),
+             str(row["not_found"])]
+            for row in explicit_entry_rows(state)
+        ]
+        return _evidence(
+            "Evidence for explicit view entries",
+            "One line per include_views entry: whether it is exact or a pattern, how many schemas and views it matched, how many of those views were "
+            "included or excluded (with the reasons), and how many exact entries named no existing view.",
+            None,
+            _table(["Entry", "Source", "Kind", "Schemas matched", "Views matched", "Included", "Excluded", "Not found"], rows),
+        )
+
+
+    def _access_evidence(state):
+        rows = [
+            [_c(item["schema"]), _c(item["view"]), _status_coded(item["status"] or STATUS_NOT_FOUND)]
+            for item in state["candidates"]
+            if item["evaluated"]
+        ]
+        return _evidence(
+            "Evidence for object status",
+            "Whether each view that was evaluated exists in Redshift and can be read. Views that a parameter excluded are not listed: they were not evaluated.",
+            state["query_log"].get("A1"), _table(["Schema", "View", "Status"], rows),
+        )
+
+
+    def _definition_evidence(state):
+        rows = []
+        for item in state["candidates"]:
+            structure = item["structure"]
+            if structure is None:
+                continue
+            definition = item["definition"]
+            rows.append([
+                _c(item["schema"]), _c(item["view"]), _h(structure["stored_form"]),
+                f"{len(definition):,}" if definition else "None",
+                "Yes" if definition and re.search("coalesce", definition, re.IGNORECASE) else "No",
+                {True: "Yes", False: "No", None: NOT_APPLICABLE}[structure["late_binding"]],
+            ])
+        return _evidence(
+            "Evidence for view definitions",
+            "The stored definition of each evaluated view. Late-binding views store the full CREATE statement; ordinary views store only the SELECT.",
+            state["query_log"].get("R3"),
+            _table(["Schema", "View", "Stored form", "Definition length", "Uses COALESCE", "Late-binding"], rows),
+        )
+
+
+    def evidence_html(state):
+        sections = ["<h2>Part B: Evidence for Part A</h2>"]
+        sections.append(
+            f"<p>Not copied to Confluence. Each query is shown before its result. The same per-view details are in "
+            f"{_c(SELECTION_CSV_FILE_NAME)} and {_c(INVENTORY_CSV_FILE_NAME)}, which can be filtered. "
+            "Codes are shown in brackets after the plain name they belong to.</p>"
+        )
+        sections.append(_schema_evidence(state))
+        sections.append(_views_evidence(state))
+        sections.append(_entry_evidence(state))
+        sections.append(_access_evidence(state))
+        sections.append(_definition_evidence(state))
+        sections.append(_objects_evidence(state))
+        sections.append(_selection_evidence(state))
+        sections.append(_current_columns_evidence(state))
+        sections.append(_column_evidence(state))
+        sections.append(_file_evidence(state))
+        sections.append(_sql_evidence(state))
+        sections.append(_notes_html(state))
+        return "\n".join(sections)
+
+
+    def _objects_evidence(state):
+        rows = [
+            [_c(schema), _c(name), _h({"TABLE": "Table", "VIEW": "View", "MATERIALIZED_VIEW": "Materialized view",
+                                        "NOT_FOUND": "Not found"}.get(kind, kind))]
+            for (schema, name), kind in sorted(state["object_types"].items())
+        ]
+        return _evidence(
+            "Evidence for objects the definitions read",
+            "Every table or view named after FROM or JOIN in an evaluated view definition, with its type in Redshift. A name with no row in Redshift is shown as not found.",
+            state["query_log"].get("R4"), _table(["Schema", "Object", "Type"], rows),
+        )
+
+
+    def _current_columns_evidence(state):
+        log = state["query_log"]
+        rows = [
+            [_c(f"{item['schema']}.{item['view']}"), str(len(item["current_columns"]))]
+            for item in state["candidates"]
+            if item.get("current_columns")
+        ]
+        parts = [
+            "<h3>Evidence for current columns</h3>",
+            "<p>The number of columns read for each view still in play after the structure checks. Late-binding views are read with the "
+            "late-binding column function; ordinary views from the catalog. The position, name and type of each changed column are listed in the column check below.</p>",
+        ]
+        for key in ("R3C", "R3A"):
+            item = log.get(key)
+            if item is None:
+                continue
+            parts.append(f"<p>{_h(item['title'])}.</p>")
+            parts.append(f"<pre>{_h(item['data_sql'])}</pre>")
+            count_text = _plural(item["count"], "row")
+            suffix = "." if item["count"] == item["fetched"] else ". The data changed between the two queries; re-run for a consistent snapshot."
+            parts.append(f"<p>Count check: {count_text} expected, {item['fetched']} fetched{suffix}</p>")
+        parts.append(_table(["View", "Columns read"], rows))
+        return "\n".join(parts)
+
+
+    def _view_source_text(item):
+        info = item["structure"]["info"] if item["structure"] else None
+        if info and info.get("source"):
+            source = info["source"]
+            type_name = {"TABLE": "table", "VIEW": "view", "MATERIALIZED_VIEW": "materialized view",
+                         "NOT_FOUND": "not found"}.get(item["source_type"], "type not read")
+            return f"{_c(source['schema'] + '.' + source['name'])} ({type_name})"
+        return "Not checked"
+
+
+    def _proposed_file_for(item, state):
+        for record in state["files"]:
+            if record["schema"] == item["schema"] and item["view"] in record["views"]:
+                return record
+        return None
+
+
+    def _selection_evidence(state):
+        rows = []
+        for item in state["candidates"]:
+            decision = item["decision"]
+            record = _proposed_file_for(item, state)
+            remaining_overridable = [c for c in decision["remaining"] if c not in NON_OVERRIDABLE_CODES]
+            rows.append([
+                _c(item["schema"]), _c(item["view"]), _h(decision["outcome"]),
+                _join_or_none(_reason_coded(c) for c in decision["non_overridable"]),
+                _join_or_none(_reason_coded(c) for c in remaining_overridable),
+                _join_or_none(_reason_coded(c) for c in decision["overridden"]),
+                _join_or_none(_c(e) for e in decision["explicit_entries"]),
+                _join_or_none(_h(c) for c in decision["conflicts"]),
+                "Done" if item["evaluated"] else "Not evaluated",
+                _view_source_text(item),
+                _c(record["proposed_name"]) if record else "None",
+            ])
+        return _evidence(
+            "Evidence for each view's exclusion reasons",
+            "One line per candidate view, with every exclusion reason found. A view that a parameter excluded is not checked further: its other reasons read Not evaluated. A reason in the overridden column was matched by an include entry and did not exclude the view: an explicit view entry, or an include_schemas entry for a built-in schema rule. The explicit view entry column shows only include_views entries.",
+            None,
+            _table(["Schema", "View", "Outcome", "Exclusion reasons that cannot be overridden",
+                    "Overridable exclusion reasons not overridden", "Overridden exclusion reasons",
+                    "Explicit view entry", "Conflicting entries", "Further checks", "Source (type)",
+                    "Proposed file"], rows),
+        )
+
+
+    def _limit0_text(item):
+        if item["limit0"] is None:
+            return "Not run" if not LIMIT0_CHECK_PROVEN else "Not run"
+        return _h(item["limit0"]["display"])
+
+
+    def _column_evidence(state):
+        rows = []
+        for item in state["candidates"]:
+            view = _c(f"{item['schema']}.{item['view']}")
+            if not item["shape_rows"]:
+                continue
+            unchanged = 0
+            for row in item["shape_rows"]:
+                if row["kind"] in ("batch", "null"):
+                    same = {True: "Yes", False: "No", None: "Cannot be confirmed"}[row["same"]]
+                    rows.append([
+                        view, str(row["position"]), _c(row["current_name"]), _h(row["current_type"]),
+                        _c(row["proposed_text"]), _h(row["proposed_type"] or "Not read"), same, _limit0_text(item),
+                    ])
+                else:
+                    unchanged += 1
+            all_same = all(r["same"] is True for r in item["shape_rows"])
+            rows.append([
+                view, f"All {len(item['shape_rows'])}", f"{len(item['shape_rows'])} columns", NOT_APPLICABLE,
+                f"{len(item['shape_rows'])} columns, same order ({unchanged} unchanged)", NOT_APPLICABLE,
+                "Yes" if all_same else "No", _limit0_text(item),
+            ])
+        failed = []
+        for item in state["candidates"]:
+            shape_codes = [c for c in item["codes"] if c in SHAPE_CODES or c == "COLUMN_TYPE_UNKNOWN"]
+            if shape_codes:
+                detail = item["limit0"]["detail"] if item["limit0"] else ""
+                failed.append(
+                    f"{_c(item['schema'] + '.' + item['view'])}: "
+                    + _join_or_none(_reason_coded(c) for c in shape_codes) + (f" ({_h(detail)})" if detail else "")
+                )
+        after = ("Views excluded by the column check: " + "; ".join(failed)) if failed else "No view was excluded by the column check."
+        return _evidence(
+            "Evidence for the column check",
+            "For each view with no other exclusion, the proposed columns are compared with the current ones, position by position. "
+            "Current names and types come from Redshift's column list for the view; the type of "
+            f"{_c('src.plat_batch_id')} comes from the source table, read by the query below. "
+            "Changed positions are listed one by one; the unchanged columns are summarised per view.",
+            state["query_log"].get("R5"),
+            _table(["View", "Position", "Current name", "Current type", "Proposed column", "Proposed type",
+                    "Same name and type?", "Redshift LIMIT 0 check"], rows),
+            after,
+        )
+
+
+    def _file_evidence(state):
+        rows = []
+        for record in state["files"]:
+            rows.append([
+                _c(record["proposed_name"]), _c(record["current_name"]),
+                ", ".join(_c(v) for v in record["views"]),
+                "No" if record_problems(record) else "Yes",
+            ])
+        return _evidence(
+            "Evidence for file order",
+            "Each Proposed file and its Current file must list the same views in the same order. If they do not, no files are written and the run fails.",
+            None, _table(["Proposed file", "Current file", "Views, in order", "Same order?"], rows),
+        )
+
+
+    def _sql_evidence(state):
+        rows = []
+        for item in state["candidates"]:
+            if item["decision"]["outcome"] == OUTCOME_EXCLUDED:
+                continue
+            rows.append([
+                _c(f"{item['schema']}.{item['view']}"),
+                f"<pre>{_h(current_statement(item['schema'], item['view'], item['structure']['parse'], item['definition']))}</pre>",
+                f"<pre>{_h(item['proposed']['statement'])}</pre>",
+            ])
+        return _evidence(
+            "Current and proposed SQL for each included view",
+            f"Exactly as written to the files. Only the joined items the view has ({_c('plat_batch_id')}, {_c('plat_bus_ctrl_validation_status')} and {_c('plat_bus_ctrl_timestamp_utc')}) change, each at its own position, and the LEFT JOIN is removed.",
+            None, _table(["View", "Current (Current file)", "Proposed (Proposed file)"], rows),
+        )
+
+
+    def _notes_html(state):
+        notes = []
+        entries = state["entries"]
+        for param_name in PARAM_NAMES:
+            for entry in entries[param_name]:
+                if not entry["matched"]:
+                    notes.append(f"The {_c(param_name)} entry {_c(entry['text'])} ({entry['source']}) matched nothing.")
+        blanket = [entry for entry in entries["exclude_views"] if is_blanket(entry)]
+        user_include_schemas = [entry for entry in entries["include_schemas"] if entry["source"] == "user"]
+        if blanket and user_include_schemas:
+            notes.append(f"The {_c('include_schemas')} entries had no effect because of the blanket exclusion {_c(BLANKET_ENTRY)}.")
+        not_evaluated = sum(1 for item in state["candidates"] if not item["evaluated"])
+        if not_evaluated:
+            notes.append(f"{_plural(not_evaluated, 'view')} excluded by a parameter and not evaluated further.")
+        if not LIMIT0_CHECK_PROVEN:
+            notes.append(f"The Redshift {_c('LIMIT 0')} column check is not yet proven on evn.")
+        if state["context"]["redshift_superuser"]:
+            notes.append(f"Redshift user {_c(state['context']['redshift_user'])} is a superuser, so access results do not show a business user's access.")
+        body = "".join(f"<li>{note}</li>" for note in notes) or "<li>None</li>"
+        return f"<h3>Notes for this run</h3>\n<ul>{body}</ul>"
+
+
+    def build_report_html(state):
+        """Build the run report (header, Part A, Part B). Plain HTML, no script."""
+        context = state["context"]
+        environment = context["environment"]
+        header = _table(["Item", "Value"], [
+            ["Environment", _h(ENV_INFO[environment][0])],
+            ["Run date (UTC)", _h(context["run_time"].strftime("%d %b %Y %H:%M"))],
+            ["Workflow run", _c(context["workflow_name"]) + " (template " + _c("everest-cls-mapping-tmp-view-report") + ")"],
+            ["Database changes made", "None. Every statement was a read; SQL was only written to files."],
+            ["Matches page template", _h(TEMPLATE_VERSION_TEXT)],
+        ])
+        title = f"CLS temporary-view run report: {environment}"
+        return "\n".join([
+            "<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
+            f"<title>{_h(title)}</title>",
+            "<style>table { border-collapse: collapse; } th, td { border: 1px solid #c1c7d0; padding: 3px 6px; vertical-align: top; text-align: left; } pre { white-space: pre-wrap; }</style>",
+            "</head>", "<body>", f"<h1>{_h(title)}</h1>", header,
+            "<h2>Part A: Update for the Confluence page</h2>",
+            f"<p>Only this part goes to the draft. In each table below, replace only the {environment} column, or only the {environment} rows, "
+            "of the table with the same heading under \"Results by environment\". Leave every other cell, row and section unchanged. "
+            "Show the proposed update first, edit only after approval, and never publish.</p>",
+            shared_tables_html(state), evidence_html(state), "</body>", "</html>", "",
+        ])
+
+
+    # ---------------------------------------------------------------------------
+    # CSV files
+    # ---------------------------------------------------------------------------
+    def inventory_csv_frame(state):
+        """schema_inventory.csv: one row per discovered or added schema, one per include_views entry."""
+        records = []
+        for item in state["discovery"]["inventory"]:
+            records.append({
+                "table": "schema", "schema_name": item["schema"],
+                "readable_by_run_user": "Yes" if item["readable"] else "No", "views_found": item["views_found"],
+                "views_named_like_vw_tmp": item["named_like"], "views_added_by_include_views": item["added"],
+                "role": item["role"],
+            })
+        for row in explicit_entry_rows(state):
+            records.append({
+                "table": "explicit_entry", "entry": row["entry"], "source": row["source"], "kind": row["kind"],
+                "schemas_matched": row["schemas_matched"], "views_matched": row["views_matched"],
+                "views_included": row["included"], "views_excluded": row["excluded"],
+                "excluded_reasons": row["excluded_reasons"], "entries_not_found": row["not_found"],
+            })
+        return pd.DataFrame(records, columns=INVENTORY_CSV_COLUMNS)
+
+
+    def selection_csv_frame(state):
+        records = []
+        for item in state["candidates"]:
+            decision = item["decision"]
+            record = _proposed_file_for(item, state)
+            records.append({
+                "table": "view", "schema_name": item["schema"], "view_name": item["view"],
+                "outcome": decision["outcome"],
+                "non_overridable_reasons": " | ".join(coded_names(decision["non_overridable"])),
+                "overridable_reasons": " | ".join(coded_names(decision["overridable"])),
+                "overridden_reasons": " | ".join(coded_names(decision["overridden"])),
+                "explicit_view_entry": " | ".join(decision["explicit_entries"]),
+                "conflicting_entries": " | ".join(decision["conflicts"]),
+                "counted_under": decision["counted_under"],
+                "evaluated": "Yes" if item["evaluated"] else "No",
+                "catalog_status": item["status"] or "",
+                "stored_form": item["structure"]["stored_form"] if item["structure"] else "",
+                "parse_error": item["structure"]["error"] if item["structure"] else "",
+                "limit0_check": item["limit0"]["display"] if item["limit0"] else "",
+                "proposed_file": record["proposed_name"] if record else "",
+                "current_file": record["current_name"] if record else "",
+            })
+            for row in item["shape_rows"]:
+                records.append({
+                    "table": "column_check", "schema_name": item["schema"], "view_name": item["view"],
+                    "position": row["position"], "current_name": row["current_name"],
+                    "current_type": row["current_type"], "proposed_text": row["proposed_text"],
+                    "proposed_type": row["proposed_type"], "same_name_and_type": row["same"], "notes": row["note"],
+                })
+        return pd.DataFrame(records)
+
+
+    def write_outputs(state, output_dir):
+        """Write the HTML report, two CSV files and the Current and Proposed SQL files."""
+        os.makedirs(output_dir, exist_ok=True)
+        current_dir = os.path.join(output_dir, CURRENT_DIR_NAME)
+        proposed_dir = os.path.join(output_dir, PROPOSED_DIR_NAME)
+        os.makedirs(current_dir, exist_ok=True)
+        os.makedirs(proposed_dir, exist_ok=True)
+        paths = {"html": os.path.join(output_dir, HTML_FILE_NAME)}
+        with open(paths["html"], "w", encoding="utf-8") as html_file:
+            html_file.write(build_report_html(state))
+        inventory_csv_frame(state).to_csv(os.path.join(output_dir, INVENTORY_CSV_FILE_NAME), index=False, encoding="utf-8")
+        selection_csv_frame(state).to_csv(os.path.join(output_dir, SELECTION_CSV_FILE_NAME), index=False, encoding="utf-8")
+        for record in state["files"]:
+            with open(os.path.join(current_dir, record["current_name"]), "w", encoding="utf-8") as handle:
+                handle.write(record["current_text"])
+            with open(os.path.join(proposed_dir, record["proposed_name"]), "w", encoding="utf-8") as handle:
+                handle.write(record["proposed_text"])
+        return paths
+
+
+    # ---------------------------------------------------------------------------
+    # Run and entry point
+    # ---------------------------------------------------------------------------
+    def run_report(rs_conn, environ, entries, environment, started):
+        """Run every stage and return the state used by the report writers.
+
+        Only SELECT and SHOW statements are executed.
+        """
+        run_time = datetime.datetime.now(datetime.UTC)
+        context = read_identity(rs_conn, environ, environment, run_time)
+        query_log = QueryLog()
+        discovery = stage_discovery(rs_conn, query_log, entries)
+        candidates = discovery["candidates"]
+        totals = inventory_totals({"discovery": discovery})
+        LOG.info(
+            "Schemas found=%s views found=%s candidate views=%s", totals["schemas"], totals["views"], len(candidates),
+        )
+        first_selection_pass(candidates, entries)
+        stage_access(rs_conn, query_log, candidates)
+        stage_definitions(rs_conn, query_log, candidates)
+        object_types = stage_structure(rs_conn, query_log, candidates, entries)
+        schemas = {item["schema"] for item in discovery["inventory"]}
+        mark_entry_matches(
+            entries, schemas,
+            [(item["schema"], item["view"]) for item in candidates if item["role"] != ROLE_NOT_FOUND],
+        )
+        for param_name in PARAM_NAMES:
+            for entry in entries[param_name]:
+                if not entry["matched"]:
+                    LOG.warning("Parameter entry matched nothing: %s %s (%s)", param_name, entry["text"], entry["source"])
+        stage_shape(rs_conn, query_log, candidates, entries)
+        files = stage_files(candidates, run_time, environment, context["workflow_name"])
+        return {
+            "context": context, "discovery": discovery, "candidates": candidates,
+            "files": files, "entries": entries, "query_log": query_log, "object_types": object_types,
+            "duration": time.monotonic() - started,
+        }
+
+
+    def log_summary(state):
+        """Log the headline counts of a run (included counts every view that is not excluded)."""
+        outcomes = [item["decision"]["outcome"] for item in state["candidates"]]
+        excluded = outcomes.count(OUTCOME_EXCLUDED)
+        LOG.info(
+            "Summary: candidates=%s included=%s explicit=%s excluded=%s files=%s",
+            len(outcomes), len(outcomes) - excluded, outcomes.count(OUTCOME_EXPLICIT),
+            excluded, len(state["files"]) * 2,
+        )
+
+
+    @click.command()
+    @click.option("--output_dir", default=DEFAULT_OUTPUT_DIR, show_default=True,
+                  help="Directory that receives the report, the CSV files and the SQL files.")
+    @click.option("--include_schemas", default="", help="Schema names or patterns, each ending in _validated. Example: src_eip_validated,src_3d*_validated. Invalid: src_eip_tts")
+    @click.option("--exclude_schemas", default="", help="Schema names or patterns. Example: *_sit_*. Invalid: src_%_validated")
+    @click.option("--include_views", default="", help="schema.view entries or patterns, any schema. Example: src_eip_validated.vw_*_tmp. Invalid: vw_security_tmp")
+    @click.option("--exclude_views", default="", help="schema.view entries or patterns, or *.* to exclude every view unless include_views brings it back. Example: src_*_validated.vw_*_snapshot_tmp. Invalid: a.b.c")
+    def main(output_dir, include_schemas, exclude_schemas, include_views, exclude_views):
+        """Build the CLS temporary-view report and the Liquibase SQL files.
+
+        Exit codes: 0 done, 1 missing variables, a wrong ENVIRONMENT_NAME, a connection
+        or query failure or a failed file-order check, 2 invalid parameters. The
+        workflow never runs DDL.
+        """
+        logging.basicConfig(format="%(asctime)s %(levelname)-8s %(message)s", level=logging.INFO, datefmt="%Y-%m-%d %H:%M:%S")
+        started = time.monotonic()
+        entries, errors = build_selection_entries({
+            "include_schemas": include_schemas, "exclude_schemas": exclude_schemas,
+            "include_views": include_views, "exclude_views": exclude_views,
+        })
+        if errors:
+            for message in errors:
+                LOG.error("Invalid parameter: %s", message)
+            sys.exit(2)
+        missing_names = find_missing_variables(os.environ)
+        if missing_names:
+            LOG.error("Missing or empty environment variables: %s", ", ".join(missing_names))
+            sys.exit(1)
+        environment = os.environ.get(ENVIRONMENT_VAR, "")
+        if environment not in ENV_INFO:
+            LOG.error("%s must be one of %s", ENVIRONMENT_VAR, ", ".join(ENV_ORDER))
+            sys.exit(1)
+        signal.signal(signal.SIGTERM, _handle_sigterm)
+        with contextlib.ExitStack() as stack:
+            rs_conn = _open_connection(stack, "REDSHIFT", os.environ)
+            _check_connection(rs_conn, "REDSHIFT", os.environ)
+            try:
+                state = run_report(rs_conn, os.environ, entries, environment, started)
+            except exc.SQLAlchemyError as error:
+                LOG.error("Query failed: %s: %s", type(error).__name__, _redact(error, os.environ))
+                sys.exit(1)
+            except FileOrderError as error:
+                LOG.error("File order check failed, no files written: %s", error)
+                sys.exit(1)
+            paths = write_outputs(state, output_dir)
+        log_summary(state)
+        LOG.info("Report written: %s", paths["html"])
+
+
+    if __name__ == "__main__":
+        main()

@@ -1,0 +1,581 @@
+{
+  "items": {
+    ".claude/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": ".claude/CLAUDE.md",
+      "purpose": "Claude Everest team standard",
+      "sha256": "8ee4317337be2a57f0392e3017714f92f0717e0280739b75339e50c2e5e8f6d0",
+      "type": "file"
+    },
+    ".claude/agents/planner.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "planner",
+      "purpose": "Expert planning specialist for complex features and refactoring. Use PROACTIVELY when users request feature implementati",
+      "sha256": "e881f884a9be77ce30d1230342c10ea80fa809594708557045a8705ee7acc9e3",
+      "type": "file"
+    },
+    ".claude/commands/fb.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": ".claude/commands/fb.md",
+      "purpose": "Record feedback about a Claude Everest skill. Writes a conflict-free file to .claude/feedback/inbox/ that travels with y",
+      "sha256": "9c8deb655412d56d52878367be971751f81c505c0db45740ed0d277900be7d38",
+      "type": "file"
+    },
+    ".claude/feedback/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": ".claude/feedback/",
+      "purpose": "(folder; no README.md or SKILL.md)",
+      "sha256": "6b7fe2506fd56f506676aabaad46def90d9da545d3d11e667af06cc268cbc15b",
+      "type": "folder"
+    },
+    ".claude/foundation.config.json": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": ".claude/foundation.config.json",
+      "purpose": "Claude Everest configuration. This is the ONLY file you need to edit to customize the feedback loop. All scripts and CI ",
+      "sha256": "9250a09e1bbe18cd36b8e9cb82e65240a2d0fe5c5299b8a900768ca8f92e0ab9",
+      "type": "file"
+    },
+    ".claude/hooks/install-git-hooks.sh": {
+      "class": "unclassified",
+      "commit_related": true,
+      "name": ".claude/hooks/install-git-hooks.sh",
+      "purpose": "install-git-hooks.sh idempotent git pre-commit hook installer for Claude Everest.",
+      "sha256": "a7432dab9db71da2905238a786d2b0c33c4e2534da06cd94896cbab20c63f539",
+      "type": "file"
+    },
+    ".claude/hooks/log_skill_use.sh": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": ".claude/hooks/log_skill_use.sh",
+      "purpose": "log_skill_use.sh passive usage telemetry for the Claude Everest feedback loop.",
+      "sha256": "b7f96a971d46f05dc1a8dd2fdba9649eb17d0ee64133ebb87b8334f1b2fd86f0",
+      "type": "file"
+    },
+    ".claude/hooks/pre-commit-skill-check.sh": {
+      "class": "unclassified",
+      "commit_related": true,
+      "name": ".claude/hooks/pre-commit-skill-check.sh",
+      "purpose": "pre-commit-skill-check.sh validate .claude/skills/ frontmatter before commit.",
+      "sha256": "5e728c0fb28d9d418c78e8c8008df69369a29c5865686010a31ee43eea574fcd",
+      "type": "file"
+    },
+    ".claude/hooks/test_install_git_hooks.py": {
+      "class": "unclassified",
+      "commit_related": true,
+      "name": ".claude/hooks/test_install_git_hooks.py",
+      "purpose": "(no purpose line in file)",
+      "sha256": "0e930afbd356c30125ed154fdb1f654b780eb93e85fd39859d3617cbe613593f",
+      "type": "file"
+    },
+    ".claude/ops/ORIENT.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": ".claude/ops/ORIENT.md",
+      "purpose": "Orient the weekly review ritual",
+      "sha256": "4e6101c767b58f0fc5a94ff225bfe74d283406cbabcf944eaddf7ddae589f6f5",
+      "type": "file"
+    },
+    ".claude/ops/summarize.py": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": ".claude/ops/summarize.py",
+      "purpose": "summarize.py the Orient step of the Claude Everest OODA loop.",
+      "sha256": "bf8197af0211dbbc545af06b9428d47740561c46abc2ea2a471ad4f3ba0fdec6",
+      "type": "file"
+    },
+    ".claude/settings.json": {
+      "class": "unclassified",
+      "commit_related": true,
+      "name": ".claude/settings.json",
+      "purpose": "(no purpose line in file)",
+      "sha256": "05807d29733afe20cce94e4ba030be23d262efaa809714ff5e35882c91d19e86",
+      "type": "file"
+    },
+    ".claude/skills/_template/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "_template",
+      "purpose": "One-sentence trigger description. Claude matches on this text, so write it as 'Use this skill when...' with the concrete",
+      "sha256": "89facc291d6a5cc65a1470d9327f6ef3917c5d7b2c565fd8ad048792bef5acc4",
+      "type": "folder"
+    },
+    ".claude/skills/byod-pr-reviewer/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "byod-pr-reviewer",
+      "purpose": "Use when reviewing the content of a BYOD (bring your own data) pull request to everest-helm-apps - a \"[BYOD]\" PR number ",
+      "sha256": "2e5b9a068d16b6785bf07b9b4979094889f61f8f4185531e2ce714c2834e3aa8",
+      "type": "folder"
+    },
+    ".claude/skills/eve-automation-image-drift/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "eve-automation-image-drift",
+      "purpose": "Use when checking that the automation-image version is consistent across everest-helm-apps (declared), an actually-runni",
+      "sha256": "fa7242ada538eb9531af21b6c6cb0e9429c633b2e3d22dc4a00e20ca7e982ad7",
+      "type": "folder"
+    },
+    ".claude/skills/eve-automation-image-release/": {
+      "class": "unclassified",
+      "commit_related": true,
+      "name": "eve-automation-image-release",
+      "purpose": "Use when releasing test_tools source changes into everest-dockerfiles' automation-image syncing a freshly fetched test_t",
+      "sha256": "fc6ad17fc44c98b8c1168ceb66e26b663cb32e94b686ba207ba2597bbf9315cb",
+      "type": "folder"
+    },
+    ".claude/skills/eve-delta-promotion/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "eve-delta-promotion",
+      "purpose": "Use when promoting Everest in everest-helm-apps into preprd or prd (non -> preprd or preprd -> prd PR) and a Delta chang",
+      "sha256": "e425cda508a7f953b47af62c92b0df6f73226b29407619eec29969c6424faa7e",
+      "type": "folder"
+    },
+    ".claude/skills/eve-dexd-port/": {
+      "class": "unclassified",
+      "commit_related": true,
+      "name": "eve-dexd-port",
+      "purpose": "Use when porting test_tools devcontainer, CLAUDE.md, or .claude config changes to the everest-helm-apps dexd branch, or ",
+      "sha256": "016edef8429aa7cac546f40a1c3bc465487c7d7b63708263d75ccf9b3304a21f",
+      "type": "folder"
+    },
+    ".claude/skills/eve-helm-linter-db/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "eve-helm-linter-db",
+      "purpose": "Use when a BYOD or everest-helm-apps PR changes liquibase aurora/redshift SQL (`liquibase*/aurora|redshift/<non|preprod|",
+      "sha256": "b471507eca637082eaaaf3aa1e4718e1ef45652de801bccfd93483c04c1b0b81",
+      "type": "folder"
+    },
+    ".claude/skills/eve-image-linter/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "eve-image-linter",
+      "purpose": "Use when linting an everest-dockerfiles image directory patches it for a local build, builds it, runs hadolint against t",
+      "sha256": "60ac871c37af34f978cc02c42e70141760465799b376c520b7b5dabfb0dd2bd8",
+      "type": "folder"
+    },
+    ".claude/skills/eve-jumpbox/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "eve-jumpbox",
+      "purpose": "Use when checking EKS pod/resource status or logs via a jumpbox over AWS SSM Session Manager in the evn environment, app",
+      "sha256": "1aa244c3d971d5889123e2e874a772284041413f073c86a6390915d59da7d5ae",
+      "type": "folder"
+    },
+    ".claude/skills/eve-nimbus/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "eve-nimbus",
+      "purpose": "Use when applying Everest workflow templates (ArgoWFs, CronWFs, Deployments, ConfigMaps) into a personal Nimbus Dev name",
+      "sha256": "067c0d78ea5d481ea947b98f0eb1f09e91744bedd2513d17f3cfd19d96cc60e0",
+      "type": "folder"
+    },
+    ".claude/skills/eve-pr-review/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "eve-pr-review",
+      "purpose": "Use when a PR against everest-helm-apps, everest-dockerfiles, or another devcontainer repo has a failing, skipped, or un",
+      "sha256": "cb2305f4113023d8b8a61a261e62aacd57cbd31aa8203aceaf2ac3b3d95b241e",
+      "type": "folder"
+    },
+    ".claude/skills/eve-pr-screenshot/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "eve-pr-screenshot",
+      "purpose": "Use when an everest-helm-apps (or other devcontainer repo) PR fails or is auto-declined with \"Pull Request must have tes",
+      "sha256": "22b1ec09f41c03f2beb6d971760fd9bf43994ed3b97311d305308ba7a9791870",
+      "type": "folder"
+    },
+    ".claude/skills/eve-repo-guide/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "eve-repo-guide",
+      "purpose": "Use when starting any task in the Everest devcontainer repos (test_tools, everest-helm-apps, everest-helm-infra, everest",
+      "sha256": "7554ae8c4a1502f8b3dd7ff035406d6e41055513eaaf2c0c845a0bfbde51ae16",
+      "type": "folder"
+    },
+    ".claude/skills/eve-worktree-switch/": {
+      "class": "unclassified",
+      "commit_related": true,
+      "name": "eve-worktree-switch",
+      "purpose": "Use when creating a git worktree, committing, or raising a PR in any of the five Everest devcontainer repos (test_tools,",
+      "sha256": "5c7beabe76e8de5f90d81a318e10aef532f329c2d00e272e6b1116a16a81ccaf",
+      "type": "folder"
+    },
+    ".claude/skills/release-eveqa-tools/": {
+      "class": "unclassified",
+      "commit_related": true,
+      "name": "release-eveqa-tools",
+      "purpose": "Use this skill when releasing a new version of eveqa-tools running pre-flight checks, verifying dependencies, drafting r",
+      "sha256": "e89802973a1c125f7e3ebc5906fadfb9a69cc43510c85f8c1f60a7f85bffadf1",
+      "type": "folder"
+    },
+    ".claude/skills/robot-keyword-checks/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "robot-keyword-checks",
+      "purpose": "Use when adding, renaming, or reviewing Robot Framework keywords under robots/libs/ or robots/resources/ - a static-anal",
+      "sha256": "031a22e86b91b7ea8d7f10af468d7f0eb17c8f7524c67ce768fa57804ca6a5ba",
+      "type": "folder"
+    },
+    ".claude/telemetry/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": ".claude/telemetry/",
+      "purpose": "(folder; no README.md or SKILL.md)",
+      "sha256": "2043dde7f82df2aea6fbeb6b84f1689435b9c2e531f0e443e462ea37ed1545c1",
+      "type": "folder"
+    },
+    "CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "CLAUDE.md",
+      "purpose": "CLAUDE.md",
+      "sha256": "bb17e9b626f55f547bdc6af054782f89db090f55dd1b742208e053bd4b425cf1",
+      "type": "file"
+    },
+    "README_CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "README_CLAUDE.md",
+      "purpose": "Principles of Building AI Tools in Claude Code",
+      "sha256": "880afc28d89ff936c080eafa26d1e14a148b9430a3ebe6842ce954caeff822dd",
+      "type": "file"
+    },
+    "SKILLS.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "SKILLS.md",
+      "purpose": "Claude Code Skills for test_tools",
+      "sha256": "13633a0ed06067b76fee761f72ef7f96412abf4b5be50e4f0cb2e28b4b2fae12",
+      "type": "file"
+    },
+    "argowfs/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "argowfs/CLAUDE.md",
+      "purpose": "CLAUDE.md argowfs/",
+      "sha256": "757cc8e5c3fd369189d1ffd74e8cc860d9d0184cc70f02d5d78ee1a8ebde4df1",
+      "type": "file"
+    },
+    "claude_everest/0.0.1/dot-claude/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "claude_everest/0.0.1/dot-claude/CLAUDE.md",
+      "purpose": "Claude Everest team standard",
+      "sha256": "8ee4317337be2a57f0392e3017714f92f0717e0280739b75339e50c2e5e8f6d0",
+      "type": "file"
+    },
+    "claude_everest/byod/.claude/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "claude_everest/byod/.claude/CLAUDE.md",
+      "purpose": "BYOD workspace",
+      "sha256": "1de950b7621ebc7d9da9f0fd97a09a22df5318c9c15732f173d7cceef8065d38",
+      "type": "file"
+    },
+    "control-plane-lineage/.claude/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "control-plane-lineage/.claude/CLAUDE.md",
+      "purpose": "LEX Lineage Platform Brain Constitution",
+      "sha256": "8ba12c3f572184016ff0c141288155fb589159d96583d6e71a239d483771417f",
+      "type": "file"
+    },
+    "control-plane-lineage/lineage-core/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "control-plane-lineage/lineage-core/CLAUDE.md",
+      "purpose": "lineage-core",
+      "sha256": "af98ac21877bc002e4d6197c6601cb5c2bd43db21f9249dd24938579f3d89886",
+      "type": "file"
+    },
+    "control-plane-lineage/lineage-emit-via-repo/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "control-plane-lineage/lineage-emit-via-repo/CLAUDE.md",
+      "purpose": "lineage-lite Application Constitution",
+      "sha256": "b7ece926eef7a9f454c9c79c9438fb629032f2181da983e8fdb95e0113700e18",
+      "type": "file"
+    },
+    "control-plane-lineage/lineage-lex/poc2/code_shortlist/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "control-plane-lineage/lineage-lex/poc2/code_shortlist/CLAUDE.md",
+      "purpose": "transaction_report",
+      "sha256": "ea6ebdb6122ec58c08f572ef1c8781bbbd01cf8795f0e0f77b09d879f55d34a7",
+      "type": "file"
+    },
+    "control-plane-lineage/lineage-lex/poc2/code_shortlist_trs/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "control-plane-lineage/lineage-lex/poc2/code_shortlist_trs/CLAUDE.md",
+      "purpose": "code_shortlist_trs",
+      "sha256": "1dafbda6cb23b3b6d03b40f10c482138d7bcc6feeca7b7153470bafa806e035c",
+      "type": "file"
+    },
+    "df/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "df/CLAUDE.md",
+      "purpose": "DF Agent - Level 1 Agent",
+      "sha256": "1dfd19cedf159d3dd81ad528c8e15474c693a7d9a6c9cebfc59815fb282ba0d6",
+      "type": "file"
+    },
+    "df/cls/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "df/cls/CLAUDE.md",
+      "purpose": "CLS Agent - Level 2 Agent",
+      "sha256": "f1241fbe87dc3d925870f9fcd44c804d30d2c2b42a23d41aeb301a8dc9c612a0",
+      "type": "file"
+    },
+    "df/hlba/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "df/hlba/CLAUDE.md",
+      "purpose": "HLBA Agent - Level 2 Agent",
+      "sha256": "d73d36a7c56bc8ac10439fe9fdd08bea005beea2f86bbefba2874a664afcca40",
+      "type": "file"
+    },
+    "df/rls/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "df/rls/CLAUDE.md",
+      "purpose": "RLS Agent - Level 2 Agent",
+      "sha256": "fe77ef4106b3585336b39de351ed513822b375ddaa89fdb6755f3f4212705251",
+      "type": "file"
+    },
+    "df/snapshot/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "df/snapshot/CLAUDE.md",
+      "purpose": "Snapshot Agent - Level 2 Agent",
+      "sha256": "07861ef190d0010c588e606b64b1c3b757414a1532ede3d87cef2c77d14b9c2d",
+      "type": "file"
+    },
+    "docs/claude-architecture.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-architecture.md",
+      "purpose": "Architecture & Codebase Structure",
+      "sha256": "587533fb361daf8f3e557c6b6cc3d2b2e6d1d47b8f462f4159f4bc16245ce4d7",
+      "type": "file"
+    },
+    "docs/claude-argo-workflows.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-argo-workflows.md",
+      "purpose": "Argo Workflows",
+      "sha256": "abfd93f1cf3d18804064b5d39e310eba26240e6c92053e370bb0fa7c3325f47a",
+      "type": "file"
+    },
+    "docs/claude-collibra-lineage.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-collibra-lineage.md",
+      "purpose": "Collibra & OpenLineage Lineage",
+      "sha256": "66692fb1c66452794965b39bfdadb23d2d4207000c6fd2bbe0fd2d80f49c3a3f",
+      "type": "file"
+    },
+    "docs/claude-commands.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-commands.md",
+      "purpose": "test_tools Command Reference",
+      "sha256": "b914266913814665210c4cc06808a55c544805bf3f05a6b643a2f7569635a5c8",
+      "type": "file"
+    },
+    "docs/claude-config-manager.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-config-manager.md",
+      "purpose": "Config Manager",
+      "sha256": "a4de61b59ae605883e41af4e59f5bf3133164112052d225cfe66937e4616af34",
+      "type": "file"
+    },
+    "docs/claude-confluence-release-management.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-confluence-release-management.md",
+      "purpose": "Confluence Release Documentation Management",
+      "sha256": "ee25d8812bb764cdad53af4777ecb33ce3f2ecbcc4a211e87b4f6141e292a0a3",
+      "type": "file"
+    },
+    "docs/claude-cyberark-ga-onboarding.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-cyberark-ga-onboarding.md",
+      "purpose": "CyberArk Generic Account (GA) Onboarding (everest-helm-apps)",
+      "sha256": "9083c549e072c33ef8a2995b1e0e23267b61907e88739d719b365391c62d7889",
+      "type": "file"
+    },
+    "docs/claude-dataiku-api-key-onboarding.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-dataiku-api-key-onboarding.md",
+      "purpose": "Dataiku API Key Onboarding (everest-helm-apps)",
+      "sha256": "de4ea3bae6cdb44ce51f458336b2e9e57f4313f60c3e96bd5d92c8d5cf40b024",
+      "type": "file"
+    },
+    "docs/claude-development-standards.md": {
+      "class": "unclassified",
+      "commit_related": true,
+      "name": "docs/claude-development-standards.md",
+      "purpose": "Development Standards",
+      "sha256": "5bff47ba0cbe570363658ba01511374f39a5d7aac203a49770293478064646ef",
+      "type": "file"
+    },
+    "docs/claude-documentation-guidelines.md": {
+      "class": "unclassified",
+      "commit_related": true,
+      "name": "docs/claude-documentation-guidelines.md",
+      "purpose": "Documentation Guidelines",
+      "sha256": "77913988a9207ce54decf8b55f37bdb679cf906cb775b6f23ae4d2a83f87df46",
+      "type": "file"
+    },
+    "docs/claude-everest-onboarding.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-everest-onboarding.md",
+      "purpose": "Everest onboarding: who creates what, and the procedure per feed type",
+      "sha256": "ff1a1c28cc58d9f022b84f509867caad6f24203e36efadc0d2e6498b29acb8af",
+      "type": "file"
+    },
+    "docs/claude-prefect-flows.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-prefect-flows.md",
+      "purpose": "Prefect Flow Development Guide",
+      "sha256": "fd044e0e14f6e8e2c479261c3bb254281a913ea7adc3d011975e35a3601640b4",
+      "type": "file"
+    },
+    "docs/claude-tests-config-db-ops.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-tests-config-db-ops.md",
+      "purpose": "Config-database operations: typed commands, not inline SQL",
+      "sha256": "cab56abc910c9af9955a3a3a6a2ffc68213ecac45b003b9b714929161da1a36b",
+      "type": "file"
+    },
+    "docs/claude-tests-directory-layout.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-tests-directory-layout.md",
+      "purpose": "Suite directory layout under `tests/`",
+      "sha256": "04010b57aa54b820e9fc2b32a764dceba253f9ee28dd65dd122532833ef33f75",
+      "type": "file"
+    },
+    "docs/claude-tests-layering.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-tests-layering.md",
+      "purpose": "Library layering for `tests/` suites",
+      "sha256": "03d409b354dc7f872533905b3c30f63d5ce1fffac8c555b8eb187e06f6f34edf",
+      "type": "file"
+    },
+    "docs/claude-tests-profiles.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-tests-profiles.md",
+      "purpose": "Local vs. remote profiles for `tests/` suites",
+      "sha256": "7b9c587348fc98ad30a8734f0cbaa2eff6d758c3fb077555300ac2dd03bdc2e6",
+      "type": "file"
+    },
+    "docs/claude-tests-secrets.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-tests-secrets.md",
+      "purpose": "Secret handling in test output",
+      "sha256": "7de1699269e0f1586374210db15b32bfa780abd691af56a8766629cc4c8f1c3c",
+      "type": "file"
+    },
+    "docs/claude-unified-testing.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "docs/claude-unified-testing.md",
+      "purpose": "Unified local / cluster testing",
+      "sha256": "713afb5ed336698e9ae134aa65f53134f1edcca1b517244bd6310897c1b691c4",
+      "type": "file"
+    },
+    "e2e/eve_orchestration/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "e2e/eve_orchestration/CLAUDE.md",
+      "purpose": "CLAUDE.md e2e/eve_orchestration",
+      "sha256": "3127d6e08cad69cc0af7b8375c1e1885d57c4d301ba49bb8ddce00ae329f7c2a",
+      "type": "file"
+    },
+    "e2e/tether/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "e2e/tether/CLAUDE.md",
+      "purpose": "CLAUDE.md Tether E2E Debug & Maintenance Guide",
+      "sha256": "c32dfc3d909d356ea8a77d8d128ff13cba71ffe5c0894ec742b003aec7eb0c20",
+      "type": "file"
+    },
+    "flows/trigger-dataiku-by-model/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "flows/trigger-dataiku-by-model/CLAUDE.md",
+      "purpose": "CLAUDE.md flows/trigger-dataiku-by-model",
+      "sha256": "ef900d4466c659d89e74b2355d6d2a346c3cc81a2315f7c32f50c36e21f0c2d7",
+      "type": "file"
+    },
+    "obone/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "obone/CLAUDE.md",
+      "purpose": "OBONE Project - Agent Instruction Manual",
+      "sha256": "0f263e93560f8b03faad0df2f8ad613e151249f9ac0d39a69f6929f2867a7b8b",
+      "type": "file"
+    },
+    "robots/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "robots/CLAUDE.md",
+      "purpose": "CLAUDE.md - Robot Framework Automation Guide",
+      "sha256": "050d580bacf63e0e65e815f452cbd9efb39aa9f0ce4ad3f035ec2233c5ebc9fe",
+      "type": "file"
+    },
+    "skills/": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "skills/",
+      "purpose": "Test Tools Skills Directory",
+      "sha256": "acb6680ca090df01c23ebefcfb905bc39de110c7538fcdbab00c0756a8aa3e70",
+      "type": "folder"
+    },
+    "tests/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "tests/CLAUDE.md",
+      "purpose": "CLAUDE.md tests/",
+      "sha256": "aa7d02b1f15e8e51a60435f59c7841e9a8e0f957f38bd47fbfd750c4578c5f1b",
+      "type": "file"
+    },
+    "tests/df/hlba/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "tests/df/hlba/CLAUDE.md",
+      "purpose": "CLAUDE.md tests/df/hlba",
+      "sha256": "bea49f68353e6bf93bfc1a1a9f2c3fa34693ba4d0d895ace6829e48643c70f7f",
+      "type": "file"
+    },
+    "tests/df/offline/CLAUDE.md": {
+      "class": "unclassified",
+      "commit_related": false,
+      "name": "tests/df/offline/CLAUDE.md",
+      "purpose": "CLAUDE.md tests/df/offline",
+      "sha256": "1079a5085c941c7fb57960e5db0487099a7e53a2ce157dc91619dae2af7bd8a6",
+      "type": "file"
+    }
+  },
+  "source": "/workspace/cgmalpha.test_tools"
+}

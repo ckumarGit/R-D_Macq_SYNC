@@ -1,0 +1,32 @@
+meta {
+  name: get_file_metadata
+  type: http
+  seq: 7
+}
+
+get {
+  url: https://graph.microsoft.com/v1.0/drives/{{drive_id}}/root:/offline_data_load/src_testset_runner_raw/trade_offline/archived/{{file_name}}:/listItem/fields
+  body: formUrlEncoded
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: https://login.microsoftonline.com/{{TENANT_ID}}/oauth2/v2.0/token
+  refresh_token_url: 
+  client_id: {{CLIENT_ID}}
+  client_secret: {{CLIENT_SECRET}}
+  scope: https://graph.microsoft.com/.default
+  credentials_placement: basic_auth_header
+  credentials_id: credentials
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: false
+}
+
+vars:pre-request {
+  drive_id: b!md_d-3W6YEm5PmiI0je2UheHnq761vxEgy3Jyoji79Sko2ocCMLNSr2wQd3I10X-
+  parent_id: root
+  file_name: trade_offline_20230208.csv
+}

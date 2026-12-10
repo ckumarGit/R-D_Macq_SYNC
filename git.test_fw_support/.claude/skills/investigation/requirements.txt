@@ -1,0 +1,17 @@
+# Investigation Skill Requirements - Simple Design
+# Following FILTERED_SIMPLE_COMPREHENSIVE_FIXES.md
+
+# Standard libraries only (no complex external dependencies)
+# All functionality implemented using built-in Python libraries
+
+# MCP tool integration handled through Claude Code's built-in MCP system
+# No additional dependencies required for:
+# - mcp__test_tools__test_tools_argo_*
+# - mcp__test_tools__test_tools_superset_*
+# - mcp__atlassian__jira_*
+
+# Simple design uses only:
+# - os (file operations)
+# - datetime (timestamps)
+# - json (data handling)
+# - re (regex for validation)

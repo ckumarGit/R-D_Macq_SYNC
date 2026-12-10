@@ -1,0 +1,18 @@
+Aim:
+Enable dynamic Redshift DB connections using multiple usernames and passwords, supporting test cases that require different users within a single test run.
+
+User Case & Requirement:
+- The current Redshift utility only supports a single user/connection via environment variables.
+- Some test cases require connecting to Redshift with multiple users in the same test case.
+- The existing single-user connection module should remain unchanged for backward compatibility.
+- Introduce an additional Singleton class to handle dynamic connections for multiple users:
+  - On each query execution request, accept username and password as arguments.
+  - Establish and dispose of connections dynamically per request.
+  - Enforce a limit on parallel connections per user; if the limit is reached, wait (with a max timeout) for availability.
+
+Definition of Done (DoD):
+- RedshiftUtils (and optionally AuroraUtils) updated to accept connection parameters as constructor arguments, with environment variable fallback.
+- New Singleton class for dynamic multi-user connections.
+- Connection limit and timeout logic implemented.
+- Unit tests updated to cover new functionality.
+- Code tested and deployed to everest_helm_apps 'non' branch.

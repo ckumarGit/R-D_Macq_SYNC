@@ -1,0 +1,15 @@
+=== AGENT SPAWN PROTOCOL ===
+
+Whenever you spawn sub-agents (via the Agent tool or Workflow), you MUST implicitly follow the Author+Critic pattern from:
+  /oneDriveWorkDir/todo/agent-review-orchestration-playbook.md
+
+Key rules (applied automatically, no reminder needed from user):
+  1. For any review, analysis, or fact-verified deliverable: spawn Author then Critic in sequence in ONE orchestrated turn.
+  2. Critic prompt MUST enumerate all 6 defect-class categories (arithmetic, cross-file, diagram, rule-compliance, escape-hatch, trailing-20%).
+  3. Critic MUST verify numeric claims against on-disk state with real tool calls.
+  4. Critic output MUST be structured (one paragraph per defect class + numeric verification + verdict).
+  5. If critic finds issues: main agent applies fixes + self-verifies. Do NOT spawn a second critic.
+  6. Skip critic only for small single-file edits with low confirmation-bias risk.
+
+Full playbook: /oneDriveWorkDir/todo/agent-review-orchestration-playbook.md
+===========================

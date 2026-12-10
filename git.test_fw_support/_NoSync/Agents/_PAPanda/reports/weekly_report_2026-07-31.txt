@@ -1,0 +1,22 @@
+DF Squad Weekly Report - Week Ending 31 Jul 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  CLS highlights:
+    - Reached a stable pass state, with 15/15 test cases passing after defect fixes for CGMDATAT-39596 and CGMDATAT-39001.
+    - Early regression instability caused by RLS policy application delay was resolved, and rerun confirmed 13/13 passing.
+    - CLS knowledge, including recent fixes and known issues, was added to test-tools to support future regression and investigation work.
+    - CLS was deployed to everest-helm-apps, with Helm app conversion and regression activities progressing in parallel.
+
+  ---
+  Additional / Side tasks:
+    - Retro conducted covering CLS, RLS, and Snapshot-to-Replay; outcomes to inform next cycle improvements.
+
+  ---
+  Week summary: CLS reached a stable 15/15 pass state, was deployed to everest-helm-apps, and project knowledge was formalised in test-tools to support ongoing regression and future investigations.
+
+  Regards,

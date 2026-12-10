@@ -1,0 +1,19 @@
+# Claude Delegation Huddle Lessons
+
+Mistakes made during past Claude delegations. Read before every delegation so the same mistake is not repeated.
+
+When older rows conflict with newer policy, follow the newest row and the current delegation README.
+
+Read this file before launching Claude for delegated work.
+
+| Timestamp | Issue | Category | Occurrence | Solution / Workaround used |
+| --- | --- | --- | --- | --- |
+| 2026-08-20T00:00:00+00:00 | The long-delegation launcher must require `--print` because its default budget injection depends on a Claude flag that only works in print mode. | Launcher | 1 | Make `/cmd/startclaudelongdelegation` fail fast when `-p` / `--print` is missing, and document the launcher as a print-mode session-continuity wrapper rather than a general-purpose Claude entrypoint. |
+| 2026-08-20T00:00:00+00:00 | `/cmd/startclaudelongdelegation` successfully preserved one Claude review track across first-turn `--session-id` and later-turn `--resume` calls while defaulting the budget when no budget flag was provided. | Session continuity | 1 | Use `/cmd/startclaudelongdelegation` for GPT-to-Claude review loops that need session continuity plus default budgeting, and keep each turn in print mode with `--output-format json` when cost capture is needed. |
+| 2026-08-20T00:00:00+00:00 | Claude print mode can preserve one overall delegation track across multiple separate invocations by pairing `--session-id` on the first run with `--resume <same-id>` on later runs. | Session continuity | 1 | For long delegation, use a deterministic session ID, run the first review step with `-p --output-format json`, then continue the same Claude track with `--resume <session-id>` on each follow-up loop. |
+| 2026-08-20T00:00:00+00:00 | Delegated Claude review failed with `API Error: 403 The security token included in the request is expired`. | Authentication | 1 | Treat this as an external auth-state failure, not a wrapper or prompt failure. Refresh Claude authentication before retrying delegated review work. |
+| 2026-08-20T13:29:24+10:00 | Claude emitted a permission-settings warning because `.claude/settings.json` used `Glob(**)` where file permission checks require `Read(**)` style rules. | Configuration | 1 | Delegated run still completed. Treat this as a follow-up configuration cleanup item and do not misread it as wrapper failure. |
+| 2026-08-20T13:29:24+10:00 | Fixed launcher `/cmd/startclaudedanger` could not accept runtime parameters such as budget or output-format flags. | Launcher | 1 | Historical note only: a short parameter-forwarding wrapper was added at that time, but current policy has removed short delegation from normal flow. |
+| 2026-08-20T13:31:59+10:00 | `/cost` is not a valid way to recover the spend of a previous one-shot delegated session if it is launched as a new Claude invocation. | Cost tracking | 1 | Use `-p --output-format json` and record `total_cost_usd` for one-shot delegation. Use `/cost` only when staying inside the same Claude session until the end. |
+| 2026-08-25T10:40:29+10:00 | A delegated Jira write can still stop for a second approval inside Claude even when the user has already approved the payload in GPT. | Prompting | 1 | For approved Jira writes, state explicitly in the delegation prompt that user approval has already been obtained in the parent GPT session and instruct Claude not to ask for another approval gate. |
+| 2026-09-02T00:00:00+00:00 | Short delegation created policy drift and made it too easy to bypass session continuity, budget control, and resume-based review loops. | Policy | 1 | Remove short delegation from normal flow, use only `/cmd/startclaudelongdelegation`, require `--session-id` or `--resume`, default the long-session budget to `25` USD, and require explicit user approval before any extension. |

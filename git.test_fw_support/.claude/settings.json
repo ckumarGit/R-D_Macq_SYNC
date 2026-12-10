@@ -1,0 +1,58 @@
+{
+  "awsAuthRefresh": "/dexd/usr/local/bin/dexd-aws-creds --profile b97c47c4cf3f > /dev/null",
+  "permissions": {
+    "allow": [
+      "Read(**)",
+      "Bash(*)",
+      "Bash(auto.py:*)"
+    ],
+    "deny": [
+      "Bash(git push *)",
+      "Bash(git commit *)"
+    ],
+    "ask": []
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -Rs '{systemMessage: .}' < \"$CLAUDE_PROJECT_DIR/.claude/hooks/activation-protocol.txt\"",
+            "statusMessage": "Loading agent activation protocol..."
+          },
+          {
+            "_comment": "SessionStart hook that injects a system message telling the agent to follow the Author+Critic orchestration playbook whenever it spawns sub-agents for reviews, analysis, or fact-verified outputs.",
+            "type": "command",
+            "command": "jq -Rs '{systemMessage: .}' < \"$CLAUDE_PROJECT_DIR/.claude/hooks/spawn-protocol.txt\"",
+            "statusMessage": "Loading agent spawn protocol..."
+          },
+          {
+            "_comment": "Chai session start report (agents, test_tools sync, registry diff, skills) as SessionStart additionalContext. Writes no file; its git fetch updates only test_tools' origin/master ref. Fails open.",
+            "type": "command",
+            "command": "python3 -I -B \"$CLAUDE_PROJECT_DIR/.github/scripts/chai-session-start.py\"",
+            "timeout": 20,
+            "statusMessage": "Running Chai session start report..."
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cmd=$(jq -r '.tool_input.command // \"\"'); if echo \"$cmd\" | grep -qE '(^|[^a-zA-Z])git[[:space:]]+(commit|push)([[:space:]]|$)'; then echo 'BLOCKED by project hook: remote-affecting git commands (commit, push) are forbidden. Local-only git operations (merge, rebase, reset, cherry-pick, tag) and rm are allowed.' >&2; exit 2; fi"
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "pyright-lsp@claude-plugins-official": true,
+    "code-simplifier@claude-plugins-official": true,
+    "hookify@claude-plugins-official": true,
+    "skill-creator@claude-plugins-official": true
+  }
+}

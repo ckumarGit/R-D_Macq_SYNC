@@ -1,0 +1,137 @@
+---
+# Source: argo-events/templates/ck/everest-cls-mapping-tmp-view-report-wftmpl.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: testset-everest-cls-mapping-tmp-view-report
+  namespace: auth
+spec:
+  activeDeadlineSeconds: 3600
+  entrypoint: main
+  onExit: exit-handler
+  serviceAccountName: argo-workflows-server
+  templates:
+  - name: main
+    inputs:
+      parameters:
+        - name: include_schemas
+          value: ""
+          description: "Schema names or patterns, comma separated; each must end in _validated. Valid: src_eip_validated,src_3d*_validated. Invalid: src_eip_tts (does not end in _validated)."
+        - name: exclude_schemas
+          value: ""
+          description: "Schema names or patterns, comma separated. * matches any characters. Valid: *_sit_*. Invalid: src_%_validated (use * instead of %)."
+        - name: include_views
+          value: ""
+          description: "schema.view entries or patterns, comma separated, any schema. Valid: src_eip_validated.vw_security_tmp or src_demo_raw.vw_*. Invalid: vw_security_tmp (no schema part)."
+        - name: exclude_views
+          value: ""
+          description: "schema.view entries or patterns, comma separated, or *.* (blanket exclusion: every view is excluded unless an include_views entry brings it back). Valid: src_*_validated.vw_*_snapshot_tmp or *.*. Invalid: a.b.c (more than one dot) or * (no schema part)."
+    volumes:
+    - name: aws-iam-token
+      projected:
+        defaultMode: 420
+        sources:
+        - serviceAccountToken:
+            audience: sts.amazonaws.com
+            expirationSeconds: 86400
+            path: token
+    - name: cls-mapping-tmp-view-report-py
+      configMap:
+        name: cls-mapping-tmp-view-report-py
+        defaultMode: 0744
+    metadata:
+      annotations:
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
+    container:
+      image: 842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/redshiftloader:0.0.127
+      command:
+        - bash
+        - -c
+        - |
+          # Each parameter is optional. An empty value passes and means no filter.
+          # A value with a quote, & | ; > < ` ! or a backslash is refused (exit 2). A $ is allowed.
+          # The Python script then checks the full grammar and exits 2 for an invalid entry.
+          if [[ '{{inputs.parameters.include_schemas}}' =~ [\''&|;><`!\"'] ]]; then exit 2; fi
+          if [[ '{{inputs.parameters.exclude_schemas}}' =~ [\''&|;><`!\"'] ]]; then exit 2; fi
+          if [[ '{{inputs.parameters.include_views}}' =~ [\''&|;><`!\"'] ]]; then exit 2; fi
+          if [[ '{{inputs.parameters.exclude_views}}' =~ [\''&|;><`!\"'] ]]; then exit 2; fi
+          exec python3 /cls_mapping_tmp_view_report.py --output_dir /tmp/report \
+            --include_schemas '{{inputs.parameters.include_schemas}}' \
+            --exclude_schemas '{{inputs.parameters.exclude_schemas}}' \
+            --include_views '{{inputs.parameters.include_views}}' \
+            --exclude_views '{{inputs.parameters.exclude_views}}'
+      envFrom:
+        - configMapRef:
+            name: approle-config
+      env:
+        - name: AWS_WEB_IDENTITY_TOKEN_FILE
+          value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+        - name: AWS_DEFAULT_REGION
+          value: ap-southeast-2
+        - name: AWS_STS_REGIONAL_ENDPOINTS
+          value: regional
+        - name: WORKFLOW_NAME
+          value: "{{workflow.name}}"
+        - name: ENVIRONMENT_NAME
+          value: evn
+        - name: REDSHIFT_USERNAME
+          value: redshift
+        - name: REDSHIFT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redshift-user
+              key: password
+        - name: REDSHIFT_PORT
+          value: "5439"
+        - name: REDSHIFT_DBNAME
+          value: main
+      volumeMounts:
+      - name: aws-iam-token
+        mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+      - name: cls-mapping-tmp-view-report-py
+        mountPath: /cls_mapping_tmp_view_report.py
+        subPath: cls_mapping_tmp_view_report.py
+    outputs:
+      artifacts:
+        - name: report-html
+          path: /tmp/report/cls_mapping_tmp_view_report.html
+          optional: true
+          archive:
+            none: {}
+        - name: schema-inventory-csv
+          path: /tmp/report/schema_inventory.csv
+          optional: true
+          archive:
+            none: {}
+        - name: redshift-selection-csv
+          path: /tmp/report/redshift_selection.csv
+          optional: true
+          archive:
+            none: {}
+        - name: current-ddl
+          path: /tmp/report/Current
+          optional: true
+          archive:
+            none: {}
+        - name: proposed-ddl
+          path: /tmp/report/Proposed
+          optional: true
+          archive:
+            none: {}
+  - name: exit-handler
+    steps:
+    - - name: notifyError
+        templateRef:
+          name: sendmail-template
+          template: sendmail
+        arguments:
+          parameters:
+            - name: body
+              value: "everest-cls-mapping-tmp-view-report did not succeed. See the workflow log."
+            - name: subject
+              value: "everest-cls-mapping-tmp-view-report failed"
+            - name: recipients
+              value: "chaithanya.kumar@macquarie.com"
+            - name: workflowname
+              value: "{{workflow.name}}"
+        when: "{{workflow.status}} != Succeeded"

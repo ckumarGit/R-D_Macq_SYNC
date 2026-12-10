@@ -1,0 +1,68 @@
+# Systemd service file for Superset Bridge Proxy
+# Install this to run the proxy as a system service
+
+# Installation instructions:
+# 1. Copy this file to /etc/systemd/system/superset-bridge.service
+# 2. Update the paths and user in this file to match your setup
+# 3. Run: sudo systemctl daemon-reload
+# 4. Run: sudo systemctl enable superset-bridge
+# 5. Run: sudo systemctl start superset-bridge
+
+[Unit]
+Description=Superset Bridge Proxy - PostgreSQL to Aurora via MCP
+After=network.target
+Wants=network.target
+
+[Service]
+Type=forking
+User=your_username
+Group=your_group
+WorkingDirectory=/workspace/test_tools/.tmp_exclude/superset-bridge
+
+# Environment variables (update these with your actual values)
+Environment=SUPERSET_URL_EVN=http://superset.evn.dataeks.syd.quasar.non.s1.macquarie.com
+Environment=SUPERSET_URL_EVT=https://superset.evt.dataeks.syd.quasar.s1.macquarie.com
+Environment=EVEQA_USER=your_username
+Environment=EVEQA_PASSWORD=your_password
+Environment=PROXY_HOST=localhost
+Environment=PROXY_PORT=3306
+Environment=AURORA_PASSWORD=DEFAULT_PASSWORD
+Environment=AURORA_ENDPOINT=localhost
+Environment=LOG_LEVEL=INFO
+Environment=LOG_QUERIES=true
+
+# Service execution
+ExecStart=/workspace/test_tools/.tmp_exclude/superset-bridge/superset-bridge start
+ExecStop=/workspace/test_tools/.tmp_exclude/superset-bridge/superset-bridge stop
+ExecReload=/workspace/test_tools/.tmp_exclude/superset-bridge/superset-bridge restart
+
+# Restart configuration
+Restart=always
+RestartSec=10
+StartLimitInterval=5min
+StartLimitBurst=3
+
+# Security settings
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/workspace/test_tools/.tmp_exclude/superset-bridge
+ReadWritePaths=/tmp
+
+# Resource limits
+LimitNOFILE=65536
+LimitNPROC=4096
+
+# Logging
+StandardOutput=append:/workspace/test_tools/.tmp_exclude/superset-bridge/superset-bridge.log
+StandardError=append:/workspace/test_tools/.tmp_exclude/superset-bridge/superset-bridge-error.log
+SyslogIdentifier=superset-bridge
+
+# Process management
+PIDFile=/tmp/superset-bridge.pid
+TimeoutStartSec=30
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

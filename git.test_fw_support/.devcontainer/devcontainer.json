@@ -1,0 +1,72 @@
+{
+  "image": "artifactory.devtools.syd.c1.macquarie.com:9930/devcontainers/python3.12:latest",
+  "features": {
+    "./features/eveqa-setup": {
+      "argoVersion": "3.6.19",
+      "argoCDVersion": "v2.13.6",
+      "dockerComposeVersion": "2.40.3",
+      "dockerVersion": "29.4.3",
+      "ghVersion": "2.92.0",
+      "hadolintVersion": "2.14.0",
+      "helmVersion": "3.20.2",
+      "kubectlVersion": "1.32.8",
+      "trivyVersion": "0.69.3"
+    }
+  },
+  // "postCreateCommand": "bash ${WORKSPACE}/.devcontainer/setup.sh",
+  // "postStartCommand": "bash ${WORKSPACE}/scripts/configure-bashrc.sh",
+  "containerEnv": {
+    "HOST_PROJECTS_DIR": "/projects",
+    "TEST_WORKDIR": "/projects/test_workdir",
+    "ENABLE_DBT": "false",
+    "ENABLE_JUPYTER": "false",
+    "PREFECT_SERVER_ANALYTICS_ENABLED": "false",
+    "DO_NOT_TRACK": "1"
+  },
+  "customizations": {
+    "dexd": {
+      "services": [
+        {
+          "command": "bash -c 'if [ \"${ENABLE_JUPYTER:-false}\" = \"true\" ]; then jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --ServerApp.token=\"\" --ServerApp.password=\"\" --notebook-dir=\"$WORKSPACE\" --ServerApp.allow_remote_access=true --ServerApp.allow_origin=\"*\" --ServerApp.disable_check_xsrf=true; fi'",
+          "name": "jupyter"
+        }
+      ]
+    },
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.debugpy",
+        "ms-azuretools.vscode-docker",
+        "exiasr.hadolint"
+      ]
+    }
+  },
+  "forwardPorts": [
+    "8888",
+    "4200"
+  ],
+  "initializeCommand": "bash ${localWorkspaceFolder}/.devcontainer/init.sh",
+  "mounts": [
+    {
+      "type": "bind",
+      "source": "/var/run/docker.sock",
+      "target": "/var/run/docker.sock"
+    },
+    {
+      "type": "volume",
+      "source": "test-workdir",
+      "target": "/projects/test_workdir"
+    },
+    {
+      "type": "bind",
+      "source": "/Users/ckuma2/SourceTree",
+      "target": "/workspace"
+    },
+    {
+      "type": "bind",
+      "source": "/Users/ckuma2/cmd",
+      "target": "/cmd"
+    }
+  ],
+  "name": "test_fw_support"
+}

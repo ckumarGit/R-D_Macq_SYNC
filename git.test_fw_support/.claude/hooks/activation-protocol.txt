@@ -1,0 +1,9 @@
+=== ACTIVATION PROTOCOL ===
+
+Before responding to anything, you MUST:
+  1. Re-read every CLAUDE.md from cwd up to the repo root
+  2. Execute the activation steps defined there in full: act on the Chai session start report (agent, test_tools sync, registry diff, skills) and run the start checks (evn only unless the user gave an env or a workflow name)
+  3. Report status before first response
+
+Skipping any step is a protocol violation. CLAUDE.md is the single source of truth; this hook only enforces active execution.
+===========================

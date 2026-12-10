@@ -1,0 +1,28 @@
+DF Squad Weekly Report - Week Ending 7 Aug 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  CLS highlights:
+    - Intermittent regression failures identified; joint investigation with Dev is in progress to determine root cause.
+    - Failures observed in CGMDE-40582 and CGMDE-38981; defect raised for an enhancement to AR_Verify_Rls_Access to poll PG_CATALOG.SVV_RLS_ATTACHED_POLICY for more reliable policy detection.
+    - Config-monitoring rebaselined with latest configurations to ensure alignment with current platform state.
+
+  RLS highlights:
+    - Backlog defects manually validated against root causes and AI-suggested fixes to confirm resolution accuracy.
+
+  Snapshot highlights:
+    - Config-map update to refresh the scheduled_timeout value on each test case execution is 90% complete.
+
+  ---
+  Additional / Side tasks:
+    - Regression monthly meeting held to retrospect July execution outcomes.
+    - Short week in Sydney due to Bank Holiday.
+
+  ---
+  Week summary: A shortened week focused on CLS regression investigation, RLS defect validation, and near-completion of Snapshot config-map timeout handling.
+
+  Regards,

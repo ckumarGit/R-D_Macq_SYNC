@@ -1,0 +1,160 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: testset-chai-v2-runner-regression-stat
+  namespace: auth
+  labels:
+    app: testset-runner
+    workflow: testset-runner-regression-stat
+spec:
+  podGC:
+    strategy: OnPodCompletion
+  activeDeadlineSeconds: 14400
+  entrypoint: reg-stats
+  onExit: exit-handler
+  serviceAccountName: argo-workflows-server
+  arguments:
+    parameters:
+      - name: start_date
+        default: '2026-03-01'
+      - name: end_date
+        default: '2026-03-31'
+  volumes:
+    - name: aws-iam-token
+      projected:
+        defaultMode: 420
+        sources:
+          - serviceAccountToken:
+              audience: sts.amazonaws.com
+              expirationSeconds: 86400
+              path: token
+  templates:
+    - name: reg-stats
+      inputs:
+        parameters:
+          - name: start_date
+            default: ''
+          - name: end_date
+            default: ''
+      volumes:
+        - name: testset-lib
+          configMap:
+            name: testset-lib
+        - name: testset-chai-v2-reg-stat
+          configMap:
+            name: testset-chai-v2-reg-stat
+      container:
+        image: 842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.91
+        envFrom:
+          - configMapRef:
+              name: approle-config
+          - configMapRef:
+              name: privproxy-config
+        env:
+          - name: AURORA_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: argo-postgres-config
+                key: password
+          - name: AWS_ROLE_ARN
+            value: arn:aws:iam::842602630922:role/syd.quasar.dataeks.evn..approle
+          - name: AWS_WEB_IDENTITY_TOKEN_FILE
+            value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+          - name: AWS_DEFAULT_REGION
+            value: ap-southeast-2
+          - name: HTTPS_PROXY
+            value: http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128
+          - name: HTTP_PROXY
+            value: http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128
+          - name: http_proxy
+            value: http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128
+          - name: https_proxy
+            value: http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128
+          - name: LDAPBINDUSER
+            valueFrom:
+              secretKeyRef:
+                name: cgmeks-stash-secret
+                key: username
+          - name: LDAP_PWD
+            valueFrom:
+              secretKeyRef:
+                name: cgmeks-stash-secret
+                key: password
+          - name: JIRA_USERNAME
+            valueFrom:
+              secretKeyRef:
+                name: cgmeks-stash-secret
+                key: username
+          - name: JIRA_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: cgmeks-stash-secret
+                key: password
+          - name: JIRA_SERVER
+            value: https://jira.internal.macquarie.com
+          - name: JIRACLOUD_API_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: jiracloud-api-token
+                key: password
+          - name: JIRACLOUD_USERNAME
+            value: cgmde_kd
+          - name: JIRA_URL
+            value: https://macquarie.atlassian.net
+          - name: JIRA_PROJECTS_FILTER
+            value: CGMDE,CGMDATAP,CGMDATAH,CGMDATAT
+          - name: TMPPROX
+            value: http://privproxy.prod-v2.proxy.core.syd.non.c1.macquarie.com:3128
+          - name: NO_PROXY
+            value: .,169.254.169.254,localhost,127.0.0.1,s1.macquarie.com,.c2.macquarie.com,.c4.macquarie.com,.c1.macquarie.com,.genplatform.net,.macbank,.internal.macquarie.com,.sc1.macquarie.com,C65071F61EC32412A1AADA4C0070730F.gr7.ap-southeast-2.eks.amazonaws.com,172.20.0.0/16
+          - name: no_proxy
+            value: .,169.254.169.254,localhost,127.0.0.1,s1.macquarie.com,.c2.macquarie.com,.c4.macquarie.com,.c1.macquarie.com,.genplatform.net,.macbank,.internal.macquarie.com,.sc1.macquarie.com,C65071F61EC32412A1AADA4C0070730F.gr7.ap-southeast-2.eks.amazonaws.com,172.20.0.0/16
+        volumeMounts:
+          - name: aws-iam-token
+            mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+          - name: testset-lib
+            mountPath: /testset_lib
+          - name: testset-chai-v2-reg-stat
+            mountPath: /testset_reg_stats
+        command:
+          - bash
+          - -c
+          - '# Validate input parameters
+
+            if [[ ''{{inputs.parameters.start_date}}'' =~ [\''''!$&|;><`!\"''] ]];
+            then exit 2; fi
+
+            if [[ ''{{inputs.parameters.end_date}}'' =~ [\''''!$&|;><`!\"''] ]]; then
+            exit 2; fi
+
+            export PYTHONPATH="/testset_reg_stats:/testset_lib:$PYTHONPATH"
+
+            echo "Regression Stats stage start"
+
+            CMD="python /testset_reg_stats/testset_reg_stats.py --end_date \"{{inputs.parameters.end_date}}\"
+            --start_date \"{{inputs.parameters.start_date}}\""
+
+            echo "Regression Stats Command: $CMD"
+
+            eval $CMD
+
+            echo "Regression Stats stage end"
+
+            '
+    - name: exit-handler
+      steps:
+        - - name: notifyError
+            templateRef:
+              name: sendmail-template
+              template: sendmail
+            arguments:
+              parameters:
+                - name: body
+                  value: ''
+                - name: subject
+                  value: testset-runner-reg-stats Failed
+                - name: recipients
+                  value: chaithanya.kumar@macquarie.com
+                - name: workflowname
+                  value: '{{workflow.name}}'
+            when: '{{workflow.status}} != Succeeded'

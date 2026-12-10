@@ -1,0 +1,53 @@
+{
+  "id": "eveqa-setup",
+  "version": "1.1.1",
+  "name": "EveQA Setup",
+  "description": "Installs Macquarie CA certs, apt system packages, CLI tools, and Python requirements in a single ordered feature.",
+  "options": {
+    "dockerVersion": {
+      "type": "string",
+      "default": "26.1.4",
+      "description": "Docker static binary version"
+    },
+    "dockerComposeVersion": {
+      "type": "string",
+      "default": "2.24.1",
+      "description": "docker-compose version"
+    },
+    "ghVersion": {
+      "type": "string",
+      "default": "2.90.0",
+      "description": "GitHub CLI version"
+    },
+    "helmVersion": {
+      "type": "string",
+      "default": "3.18.1",
+      "description": "Helm version"
+    },
+    "argoVersion": {
+      "type": "string",
+      "default": "3.4.11",
+      "description": "Argo Workflows CLI version"
+    },
+    "argoCDVersion": {
+      "type": "string",
+      "default": "v2.13.6",
+      "description": "ArgoCD CLI version"
+    },
+    "kubectlVersion": {
+      "type": "string",
+      "default": "1.32.8",
+      "description": "kubectl CLI version"
+    },
+    "hadolintVersion": {
+      "type": "string",
+      "default": "2.14.0",
+      "description": "hadolint version"
+    },
+    "trivyVersion": {
+      "type": "string",
+      "default": "0.70.0",
+      "description": "Trivy version"
+    }
+  }
+}

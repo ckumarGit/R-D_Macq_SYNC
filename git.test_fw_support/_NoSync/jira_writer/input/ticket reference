@@ -1,0 +1,17 @@
+Aim:
+The current DB utility classes only connect using default database and user credentials from environment variables. For projects like CLS and RLS, we need to update these utilities to accept arguments for database, user, and other connection parameters, allowing connections to different databases and users as required.
+
+Code Reference:
+
+testset_lib.yml#452 (RedshiftUtils)
+testset_lib.yml#20 (AuroraUtils, TBD)
+Details:
+
+Update RedshiftUtils (and optionally AuroraUtils) to accept connection parameters (endpoint, db, user, password, port, etc.) as arguments to the class constructor.
+If any argument is not provided, the class should fall back to the corresponding environment variable, maintaining backward compatibility.
+This will allow multiple independent connections to different databases and users as needed.
+Definition of Done (DoD):
+
+RedshiftUtils and (AuroraUtils [To be decided]) classes are updated to accept connection parameters as arguments, with environment variable fallback.
+Unit tests are updated to cover the new functionality.
+Code is tested and deployed to the everest_helm_apps 'non' branch.

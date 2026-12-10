@@ -1,0 +1,44 @@
+services:
+  automation:
+    image: automation-image:0.0.24
+    container_name: test_tools_automation
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - ..:/test_tools
+      # this is optional if want to devops release for the everest helm apps.
+      - ../../everest-helm-apps:/everest-helm-apps
+      # for the aws settings
+      - ~/.aws/:/root/.aws/
+      # for the claude api settings
+      - ~/.claude/:/root/.claude/
+      # for the ssh key settgins if need 
+      - ~/.ssh/:/root/.ssh/
+      # this is optionajumpboxl, could be changed to the location of temp path in the host machine, windows might be different.
+      - /tmp:/tmp
+      - ~/cmd/:/cmd/
+    tty: true
+    stdin_open: true
+    env_file:
+      - .env
+    ports:
+      - "5678:5678"
+      - "8888:8888"
+    working_dir: /test_tools
+    depends_on:
+      - aurora
+  aurora:
+    image: artifactory.devtools.syd.c1.macquarie.com:9956/postgres:16.3
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - aurora-data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+
+volumes:
+  aurora-data:

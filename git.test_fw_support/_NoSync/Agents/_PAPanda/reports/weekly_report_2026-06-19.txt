@@ -1,0 +1,28 @@
+Hi Navid,
+
+  DF Squad Weekly Report - Week Ending June 19, 2026
+
+  DFA Automation Highlights
+
+  HLBA
+  - Debugging 90% complete — 1 of 2 in-scope failing steps remaining; the second failure is an older issue most likely tied to Dataiku, tracked under a separate backlog ticket and out of current scope
+  - Last week's debugging identified unwanted files in the new automation image as the root cause for skipped test steps; fix applied in workflow code
+  - Parquet-to-CSV control file check is failing; debugging in progress
+
+  Offline
+  - Negative test case flow debugging concluded — root cause isolated to Power Automate resolving the user name differently between approved and rejected file paths
+
+  DFone Phase 2
+  - Phase 2 implementation kicked off; on completion will deliver a skill to upload generated test cases to Jira in the agreed template format
+
+  ---
+  Additional / Side tasks:
+  - Snapshot regression debug flow documentation drafted
+  - Investigation skill documentation drafted
+  - Investigation skill UAT completed; production usage under monitoring
+  - Dexd container build failure investigated, fix merged in subsequent release
+
+  ---
+  Week summary: HLBA debugging near completion with image-related root cause resolved, DFone Phase 2 kicked off, and Investigation skill moving from UAT to production monitoring.
+
+  Regards,

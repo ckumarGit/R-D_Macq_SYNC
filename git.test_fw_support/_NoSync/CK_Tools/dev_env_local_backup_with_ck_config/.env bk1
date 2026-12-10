@@ -1,0 +1,261 @@
+# ========================================
+# ENVIRONMENT CONFIGURATION TEMPLATE
+# ========================================
+# Copy this file to '.env' and fill in your specific values
+# DO NOT commit credentials to version control
+#
+# Replace the following placeholders with your actual values:
+# - "ckuma2": Your Macquarie username (e.g., jdoe, msmith)
+# - "Roar!2025endkey": Your actual password
+# - YOUR_SCHEMA: Your personal database schema name
+# - YOUR_TOKEN: Your API token or personal access token
+# ========================================
+
+# ========================================
+# CORE AUTHENTICATION CREDENTIALS
+# ========================================
+# CREDENTIAL: Replace with your Macquarie username
+EVEQA_USER="ckuma2"
+
+# CREDENTIAL: Replace with EVEQA password
+EVEQA_PASSWORD="Roar!2025endkey"
+
+# Environment selection: EVN (development) or EVT (production)
+ENVIRONMENT=EVN
+
+# this is the working directory for test_tools operations, can be used for temporary files, logs, etc.
+TEST_WORKDIR=/test_workdir
+# ========================================
+# REDSHIFT DATABASE CONFIGURATION
+# ========================================
+# Choose the environment you want to test against
+# EVN (Development/Non-Production)
+REDSHIFT_ENDPOINT="redshift.evn.redshift.syd.quasar.non.s1.macquarie.com"
+# EVT (Production) - uncomment to use production
+#REDSHIFT_ENDPOINT="redshift.evt.redshift.syd.quasar.s1.macquarie.com"
+
+REDSHIFT_DBNAME="main"
+
+# CREDENTIAL: Replace with your username
+REDSHIFT_USERNAME="ckuma2"
+
+# CREDENTIAL: Replace with your SSO password
+REDSHIFT_PASSWORD="Roar!2025endkey"
+
+REDSHIFT_PORT=5439
+
+# Replace with your schema name (e.g., jdu9, msmith_dev)
+REDSHIFT_SCHEMA=YOUR_SCHEMA
+
+# ========================================
+# SUPERSET ANALYTICS CONFIGURATION
+# ========================================
+# EVN (Development)
+SUPERSET_ENDPOINT="https://superset.evn.dataeks.syd.quasar.non.s1.macquarie.com"
+# EVT (Production) - uncomment to use production
+#SUPERSET_ENDPOINT="https://superset.evt.dataeks.syd.quasar.s1.macquarie.com"
+
+# Superset Database IDs (Environment-specific)
+# EVN Environment Database IDs (default values)
+SUPERSET_AURORA_DB_ID_EVN=200
+SUPERSET_REDSHIFT_DB_ID_EVN=199
+
+# EVT Environment Database IDs
+# SUPERSET_AURORA_DB_ID_EVT=34
+# SUPERSET_REDSHIFT_DB_ID_EVT=1
+
+# ========================================
+# AURORA DATABASE (LOCAL DEVELOPMENT)
+# ========================================
+# Local PostgreSQL database for development
+AURORA_ENDPOINT="aurora"
+AURORA_PASSWORD=postgres123
+AURORA_USERNAME=postgres
+AURORA_DB="postgres"
+AURORA_PORT=5432
+AURORA_SCHEMA="public"
+
+# ========================================
+# S3 STORAGE CONFIGURATION
+# ========================================
+# S3 bucket for data storage (environment specific)
+# EVN bucket example:
+S3_BUC=quasar-datalake-evns-s3-2-1213bbfd7024
+# EVT bucket example:
+#S3_BUC=quasar-datalake-evts-s3-2-1213bbfd7024
+
+# ========================================
+# PLATFORM API ENDPOINTS
+# ========================================
+INGESTION_API_ENDPOINT="platapi.evn.dataeks.syd.quasar.non.s1.macquarie.com"
+
+# EVN (Development)
+PLAT_API="https://platapi.evn.dataeks.syd.quasar.non.s1.macquarie.com:443"
+# EVT (Production) - uncomment to use production
+#PLAT_API="https://platapi.evt.dataeks.syd.quasar.s1.macquarie.com:443"
+
+# ========================================
+# ARGO WORKFLOW CONFIGURATION
+# ========================================
+# Argo workflow server for EVN environment
+argo_server=argowf.evn.dataeks.syd.quasar.non.s1.macquarie.com:443
+
+# ========================================
+# BITBUCKET INTEGRATION
+# ========================================
+BITBUCKET_URL="https://stash.internal.macquarie.com"
+PROJECT_KEY="CGMALPHA"
+REPO_SLUG="test_tools"
+bitbucket_server=stash.internal.macquarie.com
+
+# Authentication options (prefer token over password)
+# Option 1: Use dedicated bitbucket credentials (RECOMMENDED)
+#bitbucket_user="ckuma2"
+#bitbucket_token=YOUR_BITBUCKET_TOKEN
+
+# Option 2: Use STASH credentials (legacy)
+STASH_USER="ckuma2"
+STASH_PASSWORD="Roar!2025endkey"
+
+# ========================================
+# ATLASSIAN MCP SERVER CONFIGURATION
+# ========================================
+# These variables are used by the Atlassian MCP server for JIRA and Confluence integration
+
+# Confluence Configuration
+CONFLUENCE_URL=https://macquarie.atlassian.net/wiki
+# CREDENTIAL: Replace with your Macquarie email
+CONFLUENCE_USERNAME="chaithanya.kumar@macquarie.com"
+# CREDENTIAL: Replace with your Atlassian Cloud API token
+CONFLUENCE_API_TOKEN="ATATT3xFfGF0C4CR1Z4ueDDWdt4mbHkf9VTSr71c6ltH1WUUEtkn3_YkTVdt1Jwcx_8KPwUkl9XzDI0ymVF7KkmAeQauXqx1Ju5Nw31e3gfRufHycg9joH60l4Y0B2r3ssmwca0Ft_YE2-AOfKm7-KuYapwHj7nPx5PhzFeV-ovMVKxrhr-iF20=DD6CEBBF"
+
+# JIRA Cloud Configuration - RESTORED FOR FEB24 IMAGE TESTING
+# Using external Jira with feb24 tagged image (should work like 2 days ago)
+JIRA_URL=https://macquarie.atlassian.net
+JIRA_API_TOKEN="ATATT3xFfGF0C4CR1Z4ueDDWdt4mbHkf9VTSr71c6ltH1WUUEtkn3_YkTVdt1Jwcx_8KPwUkl9XzDI0ymVF7KkmAeQauXqx1Ju5Nw31e3gfRufHycg9joH60l4Y0B2r3sGF0C4CR1Z4ueDDWdt4mbHkf9VTSr71c6ltH1WUUEtkn3_YkTVdt1Jwcx_8KPwUkl9XzDI0ymVF7KkmAeQauXqx1Ju5Nw31e3gfRufHycg9joH60l4Y0B2r3ssmwca0Ft_YE2-AOfKm7-KuYapwHj7nPx5PhzFeV-ovMVKxrhr-iF20=DD6CEBBF"
+JIRA_USERNAME="chaithanya.kumar@macquarie.com"
+
+# JIRA Internal Configuration - Alternative option
+# JIRA_URL=https://jira.internal.macquarie.com
+# CREDENTIAL: Replace with your internal JIRA personal token
+# JIRA_PERSONAL_TOKEN="ATATT3xFfGF0C4CR1Z4ueDDWdt4mbHkf9VTSr71c6ltH1WUUEtkn3_YkTVdt1Jwcx_8KPwUkl9XzDI0ymVF7KkmAeQauXqx1Ju5Nw31e3gfRufHycg9joH60l4Y0B2r3ssmwca0Ft_YE2-AOfKm7-KuYapwHj7nPx5PhzFeV-ovMVKxrhr-iF20=DD6CEBBF"
+# JIRA_USERNAME="chaithanya.kumar@macquarie.com"
+
+# SSL Configuration for MCP server
+CURL_CA_BUNDLE=/internet_bundle.pem
+REQUESTS_CA_BUNDLE=/internet_bundle.pem
+SSL_CERT_FILE=/internet_bundle.pem
+
+# Additional SSL bypass settings for MCP Atlassian server
+PYTHONHTTPSVERIFY=0
+SSL_VERIFY=false
+VERIFY_SSL=false
+DISABLE_SSL_VERIFICATION=true
+URLLIB3_DISABLE_WARNINGS=1
+
+# Project filtering for JIRA operations
+JIRA_PROJECTS_FILTER=CGMDE,CGMDATAP,CGMDATAH,CGMDATAT
+READ_ONLY_MODE=false
+STATELESS=true
+
+# ========================================
+# JIRA INTEGRATION (for Python API, separate from MCP server) - DISABLED
+# These conflict with MCP server settings above, keeping commented out
+# ========================================
+# JIRA_SERVER="https://jira.internal.macquarie.com"
+
+# CREDENTIAL: Your Jira username - COMMENTED OUT to avoid conflicts
+# JIRA_USERNAME="ckuma2"
+
+# CREDENTIAL: Your Jira password or API token - COMMENTED OUT to avoid conflicts
+# JIRA_PASSWORD="Roar!2025endkey"
+
+# ========================================
+# AWS CREDENTIALS AND CONFIGURATION
+# ========================================
+# AWS credentials are handled via volume mount of ~/.aws/ directory
+# Uncomment and set these only if not using AWS CLI/SSO
+#AWS_ACCESS_KEY_ID=YOUR_AWS_ACCESS_KEY
+#AWS_SECRET_ACCESS_KEY=YOUR_AWS_SECRET_KEY
+#AWS_SESSION_TOKEN=YOUR_SESSION_TOKEN
+
+# Australia (Sydney) region
+AWS_REGION="us-east-1"
+AWS_DEFAULT_REGION="ap-southeast-2"
+
+# Example schema/table for API calls:
+#AWS_SCHEMA="ckuma2"
+#AWS_TABLE="sample_table"
+
+# ========================================
+# NETWORK PROXY SETTINGS
+# ========================================
+no_proxy="169.254.169.254,localhost,127.0.0.1,.c1.macquarie.com,.genplatform.net,.macbank,.internal.macquarie.com,.sc1.macquarie.com"
+
+# ========================================
+# DTS (DATA TRANSFER SERVICE) CONFIGURATION
+# ========================================
+DTS_API_ENDPOINT="dts.uat.datalakeaccessservice.fordata.syd.non.c1.macquarie.com"
+DTS_BUCKET="fordata-cdh-dev-s3-bucket-299-1c6baeacb281"
+
+# Service account username
+DTSUSER="cgmev_eveqa_dev"
+
+# CREDENTIAL: Replace with DTS service password
+DTSPASSWORD="ou2x2PEq_9T69yR"
+
+# ========================================
+# SERVICE CONFIGURATION
+# ========================================
+ARTURO_SERVICE=quasar
+
+# ========================================
+# DBT (DATA BUILD TOOL) CONFIGURATION
+# ========================================
+DBT_PROFILES_DIR=/dbt
+
+# ========================================
+# QUICK SETUP EXAMPLE
+# ========================================
+# For user 'jsmith', replace the placeholders above with:
+# "ckuma2" -> jsmith
+# "Roar!2025endkey" -> your_actual_password
+# YOUR_SCHEMA -> jsmith_dev
+# YOUR_DTS_PASSWORD -> dts_service_password
+# "Roar!2025endkey" -> eveqa_password
+# YOUR_BITBUCKET_TOKEN -> your_bitbucket_personal_token
+# ========================================
+
+# ========================================
+# CONTAINER-SPECIFIC SETTINGS
+# ========================================
+# These settings are optimized for Docker container execution
+
+# Environment type for container operations
+ENVIRONMENT_TYPE=local
+
+# Container working directory
+CONTAINER_WORKDIR=/test_tools
+
+# Release directory for CI/CD operations
+RELEASE_DIR=/everest-helm-apps
+
+# Temporary directory for container operations
+TEMP_DIR=/tmp
+
+# ========================================
+# MCP SERVER CONFIGURATION NOTES
+# ========================================
+# All MCP server configurations are now consolidated in this single .env file
+# - Atlassian MCP server uses the CONFLUENCE_* and JIRA_* variables above
+# - test_tools MCP server uses the other variables in this file
+# - MCP configuration file: /test_tools/.mcp.json
+#
+# To get API tokens:
+# - Atlassian Cloud API Token: https://id.atlassian.com/manage-profile/security/api-tokens
+# - Internal JIRA Personal Token: https://jira.internal.macquarie.com/secure/ViewProfile.jspa?selectedTab=com.atlassian.pats.pats-plugin:jira-user-personal-access-tokens
+# - Bitbucket Personal Access Token: https://stash.internal.macquarie.com/plugins/servlet/access-tokens/manage
+#
+# IMPORTANT: The same Atlassian Cloud API token can be used for both
+# CONFLUENCE_API_TOKEN and JIRA_API_TOKEN (if using JIRA Cloud)
+# ========================================

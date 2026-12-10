@@ -1,0 +1,27 @@
+
+Summary:
+DML Validation and Case Sensitivity Issues in WHERE Clause Construction – Multiple Workflows Impacted
+
+Description:
+The execute_query_edit_table function has two key issues:
+1. Boolean/null handling: WHERE clauses use the string 'null' for boolean columns (e.g., validated_status='null'), causing errors like:
+	psycopg2.errors.InvalidTextRepresentation: invalid input syntax for type boolean: "null"
+2. Case sensitivity: Identifiers and values are converted to lower case during validation, resulting in mismatches (e.g., 'CGMDE21082' becomes 'cgmde21082'), causing failed lookups and validation errors.
+
+Impact:
+- Validation and verification of DML statements fail for tables with boolean columns when 'null' is used as a string.
+- Case-sensitive values (IDs, labels) are mismatched, leading to failed record retrieval and incorrect validation results.
+- Dashboards and downstream processes relying on these queries are impacted.
+
+Suggested Fix:
+Update the DML validation logic to:
+- Detect boolean columns and use IS NULL for null values, and TRUE/FALSE for boolean values in WHERE clauses.
+- Preserve the original case of identifiers and values when constructing WHERE clauses for validation. Do not convert values to lower case.
+
+Immediate Solution:
+Refactor the WHERE clause construction in execute_query_edit_table to:
+- Handle boolean/null values correctly (use IS NULL, TRUE/FALSE as appropriate).
+- Preserve case for all identifiers and values.
+
+Long-term Solution:
+Implement schema-aware query generation and validation to prevent incorrect syntax and case issues for all column types. Add automated tests to catch such issues early.

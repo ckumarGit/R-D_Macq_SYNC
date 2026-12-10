@@ -1,0 +1,26 @@
+DF Squad Weekly Report - Week Ending 18 Sep 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  RLS highlights:
+    - Smart Cleanup Module bug fixed for TC CGMDE33305 by removing its dependency on CGMDE33704 and refactoring the assertion code to eliminate hardcoded TC IDs, improving the module's portability.
+    - Assertion code modularisation with polling logic went through review, with corrections identified and feedback provided; the module was refined across several review cycles, including a TC failure debug, and reached a merged state integrated with RLS by end of week.
+
+  Regone highlights:
+    - Superset Dashboard created for Regone reporting.
+    - Debug skill designed to plug DFone workflows into Regone TC failure debugging, progressively enhanced across the week and reaching an implemented state by end of week.
+
+  ---
+  Additional / Side tasks:
+    - Future test case development style discussed during an RLS showcase session, proposing that DML query execution be isolated into workflows wrapped as robot keywords or Python modules for better modularity, enabling AI-assisted test case development with human validation and sign-off; further sessions needed to break this into actionable steps.
+    - Everest plugin exploration to push the regone.
+
+  ---
+  Week summary: The week combined an RLS assertion modularisation push through to merge with a Regone debug skill build-out and Superset Dashboard delivery, alongside an early conversation on AI-assisted test case development.
+
+  Regards,
+  Chai.

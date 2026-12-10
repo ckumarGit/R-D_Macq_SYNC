@@ -1,0 +1,5 @@
+# Upload the current directory to the chai_dev S3 prefix.
+# Commands used:
+#   aws s3 cp . <chai_dev-prefix> --recursive   # upload everything in the current directory
+
+aws s3 cp .  s3://quasar-datalake-evns-s3-2-1213bbfd7024/FIT/chai_dev/ --recursive

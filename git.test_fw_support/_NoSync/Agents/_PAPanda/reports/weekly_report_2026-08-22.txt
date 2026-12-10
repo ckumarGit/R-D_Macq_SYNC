@@ -1,0 +1,26 @@
+DF Squad Weekly Report - Week Ending 22 Aug 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  CLS highlights:
+    - Failures in CGMDE-38981 and CGMDE-40582 resolved via CGMDATAT-3388, which has been merged.
+
+  RLS highlights:
+    - Parallel test case execution is the focus for the RLS regression workflow refactor: the goal has been decomposed into structured story tickets.
+    - As part of this effort, test configuration tables mapping has been completed — switching from test plan-based selection to test case-based selection to eliminate inter-test dependencies and enable true parallel execution.
+    - A minor bug was resolved to correctly handle empty DataFrame scenarios, removing duplicated logic that was performing the same operation redundantly.
+    - Conversion of POD logs collection code from the CLS project into a generic, reusable module is in progress — this will enable any project to collect POD logs without duplicating code.
+    - Creation of a generic Polling logic module is underway, providing a shared polling utility for any condition check across projects to avoid code duplication.
+
+  ---
+  Additional / Side tasks:
+    - Regression monthly meeting held this week to retrospect August execution.
+
+  ---
+  Week summary: Progress this week centred on RLS regression workflow modularisation with parallel execution groundwork laid, while generic framework utilities for POD log collection and polling are being extracted to reduce cross-project duplication.
+
+  Regards,

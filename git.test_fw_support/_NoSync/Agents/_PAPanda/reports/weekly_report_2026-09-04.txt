@@ -1,0 +1,27 @@
+DF Squad Weekly Report - Week Ending 4 Sep 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  CLS highlights:
+    - Additional connection pooling was implemented to handle failed test cases more robustly; the fix was tested and merged to helm-apps alongside improvements to user detail logging.
+
+  RLS highlights:
+    - CGMDATAT-3525 parallel execution design was reviewed and feedback provided to shape the implementation approach.
+    - CGMDATAT-2811 parallel execution work progressed from architecture skeleton to a working workflow with foundational CM changes enabling test cases to run in parallel.
+    - Multiple code review cycles completed across active tickets, with next tickets scoped and walked through to maintain development momentum.
+
+  ---
+  Additional / Side tasks:
+    - Combined DF and OB regression monthly report generated for all projects.
+    - Continuation session held for the AI TC Generation skill, progressing the ongoing tooling development.
+    - Jira cleanup completed in collaboration with Noella.
+    - Backlog grooming session initiated with Navid; follow-up scheduled for next week.
+
+  ---
+  Week summary: The week saw meaningful progress on RLS parallel execution — from design review through to a working skeleton with CM changes — alongside a CLS pooling fix merged to helm-apps and continued team development through code reviews and ticket scoping.
+
+  Regards,

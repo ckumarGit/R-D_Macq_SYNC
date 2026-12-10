@@ -1,0 +1,552 @@
+Jira Ticket Details
+===================
+
+Ticket: CGMDE-46747
+Summary: [Offline V1] - Offline Test Execution
+Description: Offline Test Execution - 15 days effort 
+----------------------------------------
+
+Ticket: CGMDE-48404
+Summary: [D7] Offline Data Load [Negative]: Verify the status of the file when the Argo WF fails
+Description: Verify the status of the file when the Argo WF fails
+
++*Precondition:*+
+•	Files type could be csv, xls, xlsx
+•	Zip file containing single csv/xls/xlsx
+•	Folders and subfolders are created on SharePoint
+•	Approver is a part of GDO approver group
+•	Uploader is a part of GDO uploader group
+----------------------------------------
+
+Ticket: CGMDE-48406
+Summary: [D7] Offline Data Load [DO-HBR7c (iii)] [ ODO-TR-18] [Negative]: Verify that the system allows a user to reload the file(partial or full) when a tech validation is failed at Everest
+Description: Verify that the system allows a user to reload the file (partial or full) when a tech validation is failed at Everest
+
++*Precondition:*+
+•	Files type could be csv, xls, xlsx
+•	Zip file containing single csv/xls/xlsx
+•	Folders and subfolders are created on SharePoint
+•	Uploader is a part of GDO uploader group
+•	Approver is a part of GDO approver group
+
+
+----------------------------------------
+
+Ticket: CGMDE-48407
+Summary: [D7] Offline Data Load [DO-HBR7c (iii)] [ ODO-TR-18] [Negative]: Verify that the tech support team is notified via email when PK constraint fails as a part of tech validation
+Description: Verify that the tech support team is notified via email when PK constraint fails as a part of tech validation
+
++*Precondition:*+
+• Files type could be csv, -xls, xlsx-
+• Zip file containing single csv{-}/xls/xlsx{-}
+• Folders and subfolders are created on SharePoint
+• Uploader is a part of GDO uploader group
+• Approver is a part of GDO approver group
+• PK constraint should fail in the data file
+----------------------------------------
+
+Ticket: CGMDE-48408
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(i)] [ODO-TR-4, TR-5, TR-7, TR-8, TR-13, TR-14, TR-15, TR-17, TR-25, TR-31] [Positive]: Happy Path - Validate that the data file is ingested into the redshift using offline data tool
+Description: [Happy Path] Validate that the data file is ingested into the redshift using offline data tool
+
++*Precondition:*+
+* Platform team should create the required folders/subfolders and assign the required permissions to the specific ACG groups to upload the files
+* Uploader should be the part of the Uploader ACG group
+* Approver should be the part of Approver ACG group
+* Approver should have access to approve/reject file and provide comments
+* Uploaded/Approver should be able to download the file from the email notification
+* Approver will only be able to provide approval for a single file at a time as there will be an approval email sent per file to allow independent processing of files.
+----------------------------------------
+
+Ticket: CGMDE-48409
+Summary: [D7] Offline Data Load [DO-HBR7c (iii)] [ ODO-TR-18] [Negative]: Verify that the tech support team is notified via email when mandatory field constraint fails as a part of tech validation
+Description: Verify that the tech support team is notified via email when mandatory field constraint fails as a part of tech validation
+
++*Precondition:*+
+• Files type could be csv, -xls, xlsx-
+• Zip file containing single csv{-}/xls/xlsx{-}
+• Folders and subfolders are created on SharePoint
+• Uploader is a part of GDO uploader group
+• Approver is a part of GDO approver group
+• Mandatory field constraint should fail in the data file
+----------------------------------------
+
+Ticket: CGMDE-48414
+Summary: [D7] Offline Data Load [DO-HBR7c (iii)] [ ODO-TR-18] [Negative]: Verify that when a file contains duplicate rows; unique rows are getting ingested in validated layer and duplicate rows are getting rejected
+Description: Verify that when a file contains duplicate rows, good data rows are getting ingested in validated layer and duplicate rows are getting rejected
+
++*Precondition:*+
+• Files type could be csv
+• Zip file containing single csv
+• Folders and subfolders are created on SharePoint
+• Uploader is a part of GDO uploader group
+• Approver is a part of GDO approver group
+• Data file should have duplicate rows
+----------------------------------------
+
+Ticket: CGMDE-48415
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(i)] [ODO-TR-4, TR-21, 23] [Negative]: Validate if a user can upload a single file into Offline data tool when a user is not a part of ACG group
+Description: Validate if a user can upload a single file into Offline data tool when a user is not a part of ACG group
+
++*Precondition:*+
+
+* Files type could be csv
+* Zip file containing single csv
+* Folders and subfolders are created on SharePoint
+* Uploader should not be a part of ACG Uploader group
+----------------------------------------
+
+Ticket: CGMDE-48416
+Summary: [D7] Offline Data Load [DO-HBR7c (iii)] [ ODO-TR-18] [Negative]: Verify that the tech support team is notified  via email when char length check fails on a column as a part of tech validation
+Description: Verify that the tech support team is notified via email when char length check fails on a column as a part of tech validation
+
++*Precondition:*+
+Files type could be csv, -xls, xlsx-
+Zip file containing single csv{-}/xls/xlsx{-}
+Folders and subfolders are created on SharePoint
+Approver is a part of GDO approver group
+Uploader is a part of GDO uploader group
+Char length validaiton should fail
+----------------------------------------
+
+Ticket: CGMDE-48418
+Summary: [D7] Offline Data Load [DO-HBR7c (iii)] [ ODO-TR-18] [Negative]: Verify that the tech support team is notified via email when ETL transformation check fails on a column as a part of tech validation
+Description: Verify that the tech support team is notified via email when ETL transformation check fails on a column as a part of tech validation
+
++*Precondition:*+
+• Files type could be csv, -xls, xlsx-
+• Zip file containing single csv{-}/xls/xlsx{-}
+• Folders and subfolders are created on SharePoint
+• Uploader is a part of GDO uploader group
+• Approver is a part of GDO approver group
+• ETL transformation should fail on any column
+----------------------------------------
+
+Ticket: CGMDE-48420
+Summary: [D7] Offline Data Load [DO-HBR7c (iii)] [ ODO-TR-18] [Negative]: Verify that the system allows a user to reload the file when a tech completeness check is failed at Everest
+Description: Verify that the system allows a user to reload the file when a tech completeness check is failed at Everest
+
++*Precondition:*+
+•	Files type could be csv, xls, xlsx
+•	Zip file containing single csv/xls/xlsx
+•	Folders and subfolders are created on SharePoint
+•	Uploader is a part of GDO uploader group
+•	Approver is a part of GDO approver group
+
+----------------------------------------
+
+Ticket: CGMDE-48421
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(i)] [ODO-TR-5, TR-6, TR-7] [Negative]: Verify that the system applied basic checks on file name for the uploaded file
+Description: Verify that the system applied basic checks on file name for the uploaded file
+
++*Precondition:*+
+* Files type could be csv
+* zip file containing single csv
+* Folders and subfolders are created on SharePoint
+----------------------------------------
+
+Ticket: CGMDE-48422
+Summary: [Offline V1] Offline Data Load [DO-HBR7c (iii)] [ ODO-TR-19, 20]: Verify that the data offline tool is able to capture the audit log information on the SharePoint as well as in the backend tables on Everest
+Description: Verify that the data offline tool is able to capture the audit log information on the SharePoint as well as in the backend tables on Everest.
+
++*Precondition:*+
+• Files type could be csv
+• Zip file containing single csv
+• Folders and subfolders are created on SharePoint
+• Uploader is a part of ACG uploader group
+• Approver is a part of ACG approver group
+----------------------------------------
+
+Ticket: CGMDE-48423
+Summary: [Offline V1] Offline Data Load [DO-HBR7-2(c)ii] [ODO-TR-23] [Negative]: Verify that the uploader cannot approve his own request
+Description: Verify that the uploader cannot approve his own request
+
++*Precondition:*+
+•	Files type could be csv
+•	Zip file containing single csv
+•	Folders and subfolders are created on SharePoint
+•	User should be a part of both Data uploader as well as approver group
+•	File should require an approval
+
+
+----------------------------------------
+
+Ticket: CGMDE-48424
+Summary: [Offline V1] Offline Data Load [DO-HBR7-2(c)ii] [ODO-TR-23] [Negative][Regression]: Verify that the user is having only approver access can not upload a file in offline data tool
+Description: Verify that the user is having only approver access can not upload a file in offline data tool
+
++*Precondition:*+
+• Files type could be csv
+• Zip file containing single csv
+• Folders and subfolders are created on SharePoint
+• Approver is only part of GDO approver group
+----------------------------------------
+
+Ticket: CGMDE-48426
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(iv)] [ODO-TR-26, 27]: Verify that any change in approval configuration is supported by offline data tool
+Description: Verify that any change in approval configuration is supported by offline data tool
+
++*Precondition:*+
+Files type could be csv
+zip file containing csv
+----------------------------------------
+
+Ticket: CGMDE-48427
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(iv)] [ODO-TR-26, 27]: Verify that the system restricts access to the interface and prevents file uploads for users removed from the uploader group
+Description: Verify that System does not allow any user who is removed from the uploader group to access the interface or to upload the files
+
++*Precondition:*+
+Files type could be csv
+zip file containing csv
+----------------------------------------
+
+Ticket: CGMDE-48430
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(iv)] [ODO-TR-28, 29]: Verify that when an uploader uploads multiple files, those files will be processed independently
+Description: Verify that when an uploader uploads multiple files, those files will be processed independently
+
++*Precondition:*+
+Files type could be csv
+Zip file containing single csv
+Folders and subfolders are created on SharePoint
+User should be a part of only approver group
+File should require an approval
+----------------------------------------
+
+Ticket: CGMDE-48431
+Summary: [D7] Offline Data Load [DO-HBR7c(iv)] [ODO-TR-30] [Negative]: Verify that technical timeliness control checks are in place if a file breaches pre-defined SLA config
+Description: Verify that technical timeliness control checks are in place if a file breaches pre-defined SLA config
+
++*Precondition:*+
+Files type could be csv, xls, xlsx
+Zip file containing single csv/xls/xlsx
+Folders and subfolders are created on SharePoint
+User should be a part of only approver group
+File should require an approval
+
+
+----------------------------------------
+
+Ticket: CGMDE-48432
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(i)] [ODO-TR-5, TR-6, TR-7] [Negative]: Verify that the system applied basic checks on file type for the uploaded file
+Description: Verify that the system applied basic checks on file type for the uploaded file
+
++*Precondition:*+
+ * Files type should not be csv
+ * zip file should not contain single file other than csv
+ * Folders and subfolders are created on SharePoint
+----------------------------------------
+
+Ticket: CGMDE-48434
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(i)] [ODO-TR-5, TR-6, TR-7, TR-25] [Negative]: Verify that the system applied basic checks on file format for the uploaded file
+Description: Verify that the system applied basic checks on file format for the uploaded file
+
++*Precondition:*+
+ * Files type could be csv
+ * zip file containing single csv
+ * Folders and subfolders are created on SharePoint
+----------------------------------------
+
+Ticket: CGMDE-48435
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(i)] [ODO-TR-5, TR-6, TR-7, TR-8]: Verify that user should be able to reload the correct file after the basic checks failed
+Description: Verify that user should be able to reload the correct file after the basic checks failed
+
++*Precondition:*+
+ * Files type could be csv
+ * zip file containing single csv
+ * Folders and subfolders are created on SharePoint
+----------------------------------------
+
+Ticket: CGMDE-48437
+Summary: [D7] Offline Data Load [DO-HBR7c (iii)] [ODO-TR-11, TR-12]: Verify that the system creates a control file that meets Everest technical completeness check
+Description: Verify that the system creates a control file that meets Everest technical completeness check
+
++*Precondition:*+
+ * Files type could be: csv, xls, xlsx
+ * zip file containing single csv/xls/xlsx
+ * Folders and subfolders are created on SharePoint
+----------------------------------------
+
+Ticket: CGMDE-48442
+Summary: [Offline V1] Offline Data Load [DO-HBR7c (iii)] [ ODO-TR-15, 16, 21, 23] [Negative]: Verify that the system does not allow an unauthorized approver to access the approver's space
+Description: Verify that the system does not allow an unauthorized approver to access the approver's space
+
++*Precondition:*+
+ * Files type could be csv
+ * zip file containing single csv
+ * Folders and subfolders are created on SharePoint
+ * Uploader is a part of GDO uploader group
+ * Approver is not a part of GDO approver group
+----------------------------------------
+
+Ticket: CGMDE-48443
+Summary: [Offline V1] Offline Data Load [DO-HBR7c (iii)] [ODO-TR-16, 23] [Negative]: Verify that the system allows an approver to reject the uploaded files where approval is required
+Description: Verify that the system allows an approver to reject the uploaded files where approval is required
+
++*Precondition:*+
+ * Files type could be csv
+ * Zip file containing single csv
+ * Folders and subfolders are created on SharePoint
+ * Approver is a part of GDO approver group
+ * Uploader is a part of GDO uploader group
+----------------------------------------
+
+Ticket: CGMDE-48514
+Summary: [Offline V1] Offline Data Load [DO-HBR7c (iii)] [ ODO-TR-15, 16, 21, 23] [Negative]: Verify the system behavior when two concurrent approvers take decision at the same time
+Description: Verify the system behavior when two concurrent approvers take decision at the same time in below cases:
+ * Approve->Approve
+ * Approve->Reject
+ * Reject->Approve
+ * Reject->Reject
+
++*Precondition:*+
+ *    Files type could be csv
+ *    Zip file containing single csv
+ *    Folders and subfolders are created on SharePoint
+ *    Uploader is a part of GDO uploader group
+ *    Approver is a part of GDO approver group
+----------------------------------------
+
+Ticket: CGMDE-48439
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(iv)] [ODO-TR-28, 29]: Verify the system behavior when a user uploads two files with same name and same business date
+Description: Verify the system behavior when a user uploads two files with same name and same business date
+
++*Precondition:*+
+ * Files type could be csv
+ * zip file containing single csv
+ * Folders and subfolders are created on SharePoint
+----------------------------------------
+
+Ticket: CGMDE-48425
+Summary: [D7] Offline Data Load [DO-HBR7c(iv)] [ODO-TR-28, 29]: Verify the system behavior when a file upload is picked up by power automate and then user uploads the same file again
+Description: Verify the system behavior when a file upload is picked up by power automate and then user uploads the same file again
+
++*Precondition:*+
+* Files type could be csv, xls, xlsx
+* Zip file containing single csv/xls/xlsx
+* Folders and subfolders are created on SharePoint
+----------------------------------------
+
+Ticket: CGMDE-48822
+Summary: [D7] Offline Data Load [DO-HBR7c(iv)] [ODO-TR-28, 29]: Verify the system behavior when a file upload is approved and file moved to 'to_be_processed' folder then user again uploads the same file
+Description: Verify the system behavior when a file upload is approved and file moved to 'to_be_processed' folder then user again uploads the same file
+
++*Precondition:*+
+ * Files type could be: csv, xls, xlsx
+ * zip file containing single csv/xls/xlsx
+ * Folders and subfolders are created on SharePoint
+----------------------------------------
+
+Ticket: CGMDE-48823
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(iv)] [ODO-TR-28, 29]: Verify the system's behavior when a file is uploaded and deleted by one user, and the same file is uploaded by another user
+Description: Verify the system behavior when a file is uploaded and deleted by a user and another user uploads the same file
+
++*Precondition:*+
+ * Files type could be csv
+ * zip file containing single csv
+ * Folders and subfolders are created on SharePoint
+----------------------------------------
+
+Ticket: CGMDE-51968
+Summary: [D7] Offline Data Load | [NFR]: Verify system performance for time taken to complete basic checks, trigger approval email, and ingest data into the validated layer in Everest
+Description: |*Sr #*|*Test Steps*|*Acceptance Criteria*|
+|*1*|Verify how much time system takes to pass the basic checks and trigger approval email to the approver mailbox from the file upload time|Under 6 minutes|
+|*2*|Verify the total time system takes to ingest the data in Everest up to the validated layer from the file upload approval time|Under 4 minutes|
+----------------------------------------
+
+Ticket: CGMDE-46743
+Summary: [Offline V1] Offline SIT Test Plan
+Description: None
+----------------------------------------
+
+Ticket: CGMDE-54748
+Summary: [Offline V1] | Offline Enhancements | Ingest Good Data | [Negative]: Verify that only good data is ingested into the validated layer when technical validation fails due to Primary Key constraint
+Description: Verify that only good data is ingested into the validated layer when technical validation fails due to Primary Key constraint.
+
++*Precondition:*+
+• Files type could be csv
+• Zip file containing csv
+• Folders and subfolders are created on SharePoint
+• Uploader is a part of GDO uploader group
+• Approver is a part of GDO approver group
+• PK constraint should fail in the data file
+----------------------------------------
+
+Ticket: CGMDE-54749
+Summary: [Offline V1] | Offline Enhancements | Ingest Good Data | [Negative]: Verify that only good data is ingested into the validated layer when technical validation fails due to mandatory field constraint
+Description: Verify that only good data is ingested into the validated layer when technical validation fails due to mandatory field constraint.
+
++*Precondition:*+
+• Files type could be csv
+• Zip file containing csv
+• Folders and subfolders are created on SharePoint
+• Uploader is a part of GDO uploader group
+• Approver is a part of GDO approver group
+• Mandatory field constraint should fail in the data file
+----------------------------------------
+
+Ticket: CGMDE-54750
+Summary: [Offline V1] | Offline Enhancements | Ingest Good Data | [Negative]: Verify that only good data is ingested into the validated layer when technical validation fails due to exact or non-exact duplicates
+Description: Verify that only good data is ingested into the validated layer when technical validation fails due to exact or non-exact duplicates.
+ * {*}Exact Duplicate rows{*}: Only one row will be ingested into the validated layer, remaining rows will move into the exception table
+ * {*}Non-Exact Duplicates{*}: All the rows will be failed to ingest into the validated layer
+
++*Precondition:*+
+• Files type could be csv
+• Zip file containing single csv
+• Folders and subfolders are created on SharePoint
+• Uploader is a part of GDO uploader group
+• Approver is a part of GDO approver group
+• Data file should have duplicate rows
+----------------------------------------
+
+Ticket: CGMDE-54751
+Summary: [Offline V1] | Offline Enhancements | Ingest Good Data | [Negative]: Verify that only good data is ingested into the validated layer when technical validation fails due to char length check
+Description: Verify that only good data is ingested into the validated layer when technical validation fails due to char length check.
+
++*Precondition:*+
+Files type could be csv
+Zip file containing single csv
+Folders and subfolders are created on SharePoint
+Approver is a part of GDO approver group
+Uploader is a part of GDO uploader group
+Char length validaiton should fail
+----------------------------------------
+
+Ticket: CGMDE-54752
+Summary: [Offline V1] | Offline Enhancements | Ingest Good Data | [Negative]: Verify that the tech support team reaches out to the uploader when ETL transformation check fails on a column as a part of tech validation
+Description: Verify that the tech support team reaches out to the uploader when ETL transformation check fails on a column as a part of tech validation
+
++*Precondition:*+
+• Files type could be csv
+• Zip file containing  csv
+• Folders and subfolders are created on SharePoint
+• Uploader is a part of GDO uploader group
+• Approver is a part of GDO approver group
+• ETL transformation should fail on any column
+----------------------------------------
+
+Ticket: CGMDE-54754
+Summary: [Offline V1] | Offline Enhancements | Ingest Good Data | [Negative]: Verify that only good data is ingested into the validated layer when technical validation fails due to datatype mismatch
+Description: Verify that only good data is ingested into the validated layer when technical validation fails due to datatype mismatch
+
++*Precondition:*+
+• Files type could be csv
+• Zip file containing csv
+• Folders and subfolders are created on SharePoint
+• Uploader is a part of GDO uploader group
+• Approver is a part of GDO approver group
+• Data should not match with the data type for any row in the file
+----------------------------------------
+
+Ticket: CGMDE-55492
+Summary: [Offline V1] Offline Data Load [DO-HBR7c(iv)] [ODO-TR-26, 27]: Verify that any change in uploader/approval configuration of ACG Groups is supported by offline data tool
+Description: Verify that any change in uploader/approval configuration of ACG Groups is supported by offline data tool
+
++*Precondition:*+
+User is a part of both the both ACG groups (Uploader and Approver)
+Files type could be
+csv
+zip file containing csv
+
+ 
+
+*This test case is executed in parts as a part of CGMDE-48426 and CGMDE-48427, hence not needed to execute separately. This is marked as aborted.*
+----------------------------------------
+
+Ticket: CGMDE-56055
+Summary: [Offline V1] Offline Data Load: Verify file rejection when renamed or replaced after upload due to mismatched creation and modified timestamps
+Description: Verify that when the uploader renames or replaces a file after it is uploaded to the SharePoint folder, the modified timestamp is updated, and the file is rejected due to mismatched creation and modified timestamps
+
++*Precondition:*+
+ *    Files type could be csv
+ *    Zip file containing single csv
+ *    Folders and subfolders are created on SharePoint
+ *    Uploader is a part of GDO uploader group
+ *    Approver is a part of GDO approver group
+----------------------------------------
+
+Ticket: CGMDE-56100
+Summary: [Offline V1] Offline Data Load: Verify that the user can delete a file from the root folder before it is moved to the 'Pending Review' folder
+Description: Verify that the user can delete a file from the root folder before it is moved to the 'Pending Review' folder.
+
+{*}Note{*}: This scenario is risk accepted by [~rsimmon] that an uploader can accidently delete a file of any other uploader, in this case the original uploader of the file cannot be notified about the file deletion. (It's a rare scenario, and can happen within the 3-4 minutes time frame when the file is present in the root folder)
+
++*Precondition:*+
+ *    Files type could be csv
+ *    Zip file containing single csv
+ *    Folders and subfolders are created on SharePoint
+ *    Uploader is a part of GDO uploader group
+ *    Approver is a part of GDO approver group
+----------------------------------------
+
+Ticket: CGMDE-56103
+Summary: [Offline V1] Offline Data Load: Verify that duplicate files for the same business date are rejected while the original file is in "Pending Review" folder
+Description: If a user attempts to upload another file for the same business date while the original file is in the "Pending Review" folder, the system should reject the duplicate file, move it to the archive folder, and send an email notification to the uploader (not the uploader ACG group) advising them to retry later.
+
++*Precondition:*+
+ *    Files type could be csv
+ *    Zip file containing single csv
+ *    Folders and subfolders are created on SharePoint
+ *    Uploader is a part of GDO uploader group
+ *    Approver is a part of GDO approver group
+----------------------------------------
+
+Ticket: CGMDE-56105
+Summary: [Offline V1] Offline Data Load: Verify that if a file is opened in edit mode, an email notification is sent to the uploader informing them that the file is locked
+Description: Verify that if a file is locked for editing by any user in the uploader ACG group, an email notification is sent to the uploader informing them that the file is locked and advising them to delete and re-upload the file to proceed with ingestion. The file should remain in the root folder.
+
++*Precondition:*+
+ *    Files type could be csv
+ *    Zip file containing single csv
+ *    Folders and subfolders are created on SharePoint
+ *    Uploader is a part of GDO uploader group
+ *    Approver is a part of GDO approver group
+----------------------------------------
+
+Ticket: CGMDE-56109
+Summary: [Offline V1] Offline Data Load: Verify that a file is rejected and moved to the archive folder if a user edits it
+Description: Ensure that a file is rejected if a user edits it, causing the creation date and modified date to differ. The file should be moved to the archive folder, and an appropriate error message should be logged.
+
++*Precondition:*+
+ *    Files type could be csv
+ *    Zip file containing single csv
+ *    Folders and subfolders are created on SharePoint
+ *    Uploader is a part of GDO uploader group
+ *    Approver is a part of GDO approver group
+----------------------------------------
+
+Ticket: CGMDE-56110
+Summary: [Offline V1] Offline Data Load: Verify "Uploader Cannot Be Approver" Control
+Description: Ensure that an approver (who is also an uploader) cannot approve his own file
+
++*Precondition:*+
+ *    Files type could be csv
+ *    Zip file containing single csv
+ *    Folders and subfolders are created on SharePoint
+ *    User is a part of both ACG uploader and ACG approver group
+----------------------------------------
+
+Ticket: CGMDE-56111
+Summary: [Offline V1] Offline Data Load: Verify that both uploaders and approvers have read-only permissions on the 'Pending Review' folder in the offline data load process
+Description: Ensure that users (both uploaders and approvers) will only have read permissions on the 'Pending Review' folder
+
++*Precondition:*+
+ *    Files type could be csv
+ *    Zip file containing single csv
+ *    Folders and subfolders are created on SharePoint
+ *    Uploader is a part of GDO uploader group
+ *    Approver is a part of GDO approver group
+----------------------------------------
+
+Ticket: CGMDE-56401
+Summary: [Offline V1] Offline Data Load: Verify that if a file is opened in view only mode, system should not restrict the file to process the ingestion
+Description: Verify that if a file is opened in view only mode in the root folder, system should not restrict the file to process the ingestion
+
++*Precondition:*+
+ *    Files type could be csv
+ *    Zip file containing single csv
+ *    Folders and subfolders are created on SharePoint
+ *    Uploader is a part of GDO uploader group
+ *    Approver is a part of GDO approver group
+----------------------------------------
+

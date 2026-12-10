@@ -1,0 +1,210 @@
+# Source: testset/templates/wftemplate/testset_runner/testset-runner-ingest-data-events-wftmpl.yml
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: testset-runner-ingest-data-events-wftmpl
+  namespace: auth
+spec:
+  entrypoint: main
+  onExit: exit-handler
+  arguments:
+    parameters:
+      # Required parameters for data_events INSERT
+      - name: event_source
+        default: ""
+      - name: business_date
+        default: ""
+      - name: schema
+        default: ""
+      - name: table
+        default: ""
+      - name: batch_id
+        default: ""
+      # Optional parameters with defaults
+      - name: has_tech_exceptions
+        default: "null"
+      - name: has_bus_exceptions
+        default: "false"
+      - name: snap_config_id
+        default: "null"
+      - name: snap_config_version
+        default: "null"
+      - name: snap_manifest_id
+        default: "null"
+      - name: data_label
+        default: ""
+      - name: wf_events
+        default: "null"
+      - name: orchestration_config_id
+        default: "null"
+      - name: is_complete
+        default: "false"
+  serviceAccountName: argo-workflows-server
+  volumes:
+    # AWS IAM token volume (from snap-d3 lines 37-45)
+    - name: aws-iam-token
+      projected:
+        defaultMode: 420
+        sources:
+          - serviceAccountToken:
+              audience: sts.amazonaws.com
+              expirationSeconds: 86400
+              path: token
+    - name: testset-df-data-events-lib
+      configMap:
+        name: testset-df-data-events-lib
+  templates:
+    - name: main
+      inputs:
+        parameters:
+          - name: event_source
+          - name: business_date
+          - name: schema
+          - name: table
+          - name: batch_id
+          - name: has_tech_exceptions
+          - name: has_bus_exceptions
+          - name: snap_config_id
+          - name: snap_config_version
+          - name: snap_manifest_id
+          - name: data_label
+          - name: wf_events
+          - name: orchestration_config_id
+          - name: is_complete
+        artifacts:
+          - name: data-events-script
+            path: /data_events_script.sh
+            raw:
+              data: |
+                set -e -o pipefail
+                trap 'echo "ERROR: Data events ingestion failed at line $LINENO" >&2; exit 1' ERR
+
+                # Parameter validation - security pattern from com-tpl lines 97-100
+                echo "VALIDATION: Checking input parameters for shell injection..."
+                if [[ "$EVENT_SOURCE" =~ [\''!$&|;><`!\"'] ]]; then
+                  echo "ERROR: Invalid characters in event_source parameter"
+                  exit 2
+                fi
+                if [[ "$BUSINESS_DATE" =~ [\''!$&|;><`!\"'] ]]; then
+                  echo "ERROR: Invalid characters in business_date parameter"
+                  exit 2
+                fi
+                if [[ "$SCHEMA" =~ [\''!$&|;><`!\"'] ]]; then
+                  echo "ERROR: Invalid characters in schema parameter"
+                  exit 2
+                fi
+                if [[ "$TABLE" =~ [\''!$&|;><`!\"'] ]]; then
+                  echo "ERROR: Invalid characters in table parameter"
+                  exit 2
+                fi
+                if [[ "$BATCH_ID" =~ [\''!$&|;><`!\"'] ]]; then
+                  echo "ERROR: Invalid characters in batch_id parameter"
+                  exit 2
+                fi
+
+                # Required parameter validation
+                if [[ -z "$EVENT_SOURCE" || -z "$BUSINESS_DATE" || -z "$SCHEMA" || -z "$TABLE" || -z "$BATCH_ID" ]]; then
+                  echo "ERROR: Missing required parameters: event_source, business_date, schema, table, batch_id are all required"
+                  exit 1
+                fi
+
+                echo "STARTING: Data events ingestion for batch: $BATCH_ID"
+                echo "   Schema: $SCHEMA, Table: $TABLE, Source: $EVENT_SOURCE"
+
+                # Execute Python module - pattern from com-tpl lines 102-110
+                python -c "
+                import os
+                import logging
+                from testset_df_data_events_insert import data_events_ingestion
+                logging.info('Starting data events ingestion workflow')
+                data_events_ingestion()
+                logging.info('Data events ingestion workflow completed')
+                "
+                RC=$?; if [ $RC -ne 0 ]; then exit "$RC"; fi
+
+                echo "COMPLETED: Data events ingestion workflow completed"
+      container:
+        # Container image (from snap-d3 line 94, com-tpl line 42)
+        image: 842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.91
+        command: ["/bin/bash", "-c"]
+        args: ["bash /data_events_script.sh; RC=$?; if [ $RC -ne 0 ]; then exit $RC; fi"]
+        envFrom:
+          # AppRole config (from both references)
+          - configMapRef:
+              name: approle-config
+        env:
+          - name: AWS_WEB_IDENTITY_TOKEN_FILE
+            value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+          - name: AWS_DEFAULT_REGION
+            value: ap-southeast-2
+          # API user (from snap-d3 lines 105-106)
+          - name: API_USER
+            value: "cgmev_eveqa_dev"
+          # Aurora database connection (from snap-d3 lines 107-111)
+          - name: AURORA_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: argo-postgres-config
+                key: password
+          # Application name for data_events ingestion
+          - name: AURORA_APPLICATION_NAME
+            value: data_events_ingestion
+          # Workflow parameters as environment variables for Python module
+          - name: EVENT_SOURCE
+            value: "{{inputs.parameters.event_source}}"
+          - name: BUSINESS_DATE
+            value: "{{inputs.parameters.business_date}}"
+          - name: SCHEMA
+            value: "{{inputs.parameters.schema}}"
+          - name: TABLE
+            value: "{{inputs.parameters.table}}"
+          - name: BATCH_ID
+            value: "{{inputs.parameters.batch_id}}"
+          - name: HAS_TECH_EXCEPTIONS
+            value: "{{inputs.parameters.has_tech_exceptions}}"
+          - name: HAS_BUS_EXCEPTIONS
+            value: "{{inputs.parameters.has_bus_exceptions}}"
+          - name: SNAP_CONFIG_ID
+            value: "{{inputs.parameters.snap_config_id}}"
+          - name: SNAP_CONFIG_VERSION
+            value: "{{inputs.parameters.snap_config_version}}"
+          - name: SNAP_MANIFEST_ID
+            value: "{{inputs.parameters.snap_manifest_id}}"
+          - name: DATA_LABEL
+            value: "{{inputs.parameters.data_label}}"
+          - name: WF_EVENTS
+            value: "{{inputs.parameters.wf_events}}"
+          - name: ORCHESTRATION_CONFIG_ID
+            value: "{{inputs.parameters.orchestration_config_id}}"
+          - name: IS_COMPLETE
+            value: "{{inputs.parameters.is_complete}}"
+        volumeMounts:
+          - name: aws-iam-token
+            mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+          - name: testset-df-data-events-lib
+            mountPath: /testset_df_data_events_insert.py
+            subPath: testset_df_data_events_insert.py
+      outputs:
+        parameters:
+          - name: event_id
+            valueFrom:
+              path: /tmp/event_id.txt
+    - name: exit-handler
+      steps:
+        - - name: exit
+            templateRef:
+              name: generic-send-failure-email
+              template: sendmail
+            arguments:
+              parameters:
+                - name: additional-body-msg
+                  value: "Data Events Ingestion Failed"
+                - name: subject
+                  value: "Data Events Ingestion Failed"
+                - name: recipients
+                  value: "chaithanya.kumar@macquarie.com"
+                - name: workflowname
+                  value: "{{workflow.name}}"
+            # This should never trigger - we want it to trigger our failure step within the main template
+            # This is here just to appease the linter
+            when: "{{workflow.status}} == Sentient"

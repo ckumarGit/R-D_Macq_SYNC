@@ -1,0 +1,40 @@
+DF Squad Weekly Report - Week Ending 24 Jul 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  CLS (Regression)
+    - Reboot/run instability observed early in the week: three attempts showed failures after fixes (10/20, 7/20, 5/20 failures noted in early runs).
+    - Root-cause breakdown: (1) major platform delay in applying policies; (2) a false-positive that was fixed; (3) legacy failures from older runs.
+    - Related Jira tickets / defect:
+      - CGMDATAT-3307: DF|CLS-Regression|-Improve TC pre-run cleanup to detect and handle conflicting rs_rls_policy_master entries
+      - CGMDATAT-3308: DF|CLS-Regression|-Implement best approach to eliminate raise condition on rs_rls_policy_master duplicate rule_description
+      - Defect CGMDATAT-3303: DF|CLS-Regression|-Platform scanner gaps in meta.user_access_on_table_columns causing intermittent view creation failures
+    - Joint investigation with Noella performed on 22 Jul 2026 to close out the platform-delay diagnosis and agree remediation actions.
+    - Mitigation: added skip/raise conditions to reduce noise from platform-delay conditions during regression.
+    - Outcome: CLS resumed successfully in regression with 13/13 test cases passing after fixes and reruns.
+
+  RLS (Regression)
+    - Initial regression run reported 10/14 passing; investigation and bookkeeping were performed by the skill leads.
+    - Rerun after fixes showed 14/14 passing; one intermediate run (1/14) rerun also passed 14/14.
+    - Root cause for failures aligned with platform delay in policy application (consistent with CLS pattern).
+
+  Workflow & CI
+    - Cron workflows converted to Helm format to standardize deployment and improve observability.
+    - New on-demand CLS workflow created to accept user-inputted test-case lists, enabling targeted runs and saving regression time.
+
+  PR & Deployment
+    - A PR related to workflow monitoring was pulled back by Development due to weekend execution concerns.
+    - Dev plans to redeploy the PR on 27 Jul 2026; monitoring is required post-deploy to validate stability.
+
+  ---
+  Additional / Side tasks:
+    - Update the CLS runbook with the new skip/raise handling and rerun guidance after platform-delay occurrences.
+
+  ---
+  Week summary: Focused investigations resolved false-positive and legacy noise, added targeted mitigations for platform-delay issues, and restored CLS/RLS stability.
+
+  Regards,

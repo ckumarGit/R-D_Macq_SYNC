@@ -1,0 +1,25 @@
+DF Squad Weekly Report - Week Ending July 3, 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  CLS
+  - Fixes applied to CLS codebase; 11 of 20 test cases now passing
+  - 3 further fixes in progress to restore to 14/20, the baseline from when CLS execution was last stable (Feb 2026)
+
+  DFone
+  - TC-uploader skill shared internally for UAT testing
+  - TC-generator enhancements in progress: re-enabling Excel format from prior version, merging test cases and test steps into a single sheet, and comparative quality analysis between old and latest generated output
+
+  ---
+  Additional / Side tasks:
+  - UAT testing of investigation skill; monitoring regression and utilising skill for defect analysis and creation
+  - Documentation completed for Snapshot project; documentation for investigation skill and DFone in progress
+
+  ---
+  Week summary: CLS recovery is progressing steadily toward its Feb 2026 baseline while DFone advances on two fronts — UAT of the TC-uploader and active improvements to TC-generator output quality and format.
+
+  Regards,

@@ -1,0 +1,6 @@
+# One removed phrase per line (exact, case-sensitive). Used by chai-drift-check.py check (b).
+# Source: agent-chai-rebaseline/design.md section 1 and PROMPT.md R1, R18, R24.
+DF Agent
+Level 0
+mcp__test_tools
+/workspace/test_workdir

@@ -1,0 +1,58 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /workspace/git.test_fw_support/_NoSync/Agents/_PAPanda/.claude/hooks/session_start_date.py",
+            "statusMessage": "Computing verified Friday date..."
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Read(~/Documents/*)",
+      "Bash(python3:*)",
+      "Bash(find:*)",
+      "Bash(git init:*)",
+      "Bash(pip install cryptography)",
+      "Bash(pip3 install:*)",
+      "Bash(PYTHONPATH=~/SourceTree/test_tools/testset_lib python3 jira_knowledge_agent.py --ticket CGMDE-72457)",
+      "Bash(rm:*)",
+      "Bash(ls:*)",
+      "Bash(tree:*)",
+      "Bash(xargs:*)",
+      "Bash(mkdir:*)",
+      "Bash(mv:*)",
+      "Bash(cp:*)",
+      "Bash(cat:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(echo:*)",
+      "Bash(grep:*)",
+      "Bash(awk:*)",
+      "Bash(sed:*)",
+      "Bash(date:*)",
+      "Bash(pwd:*)",
+      "Bash(chmod:*)",
+      "Bash(touch:*)",
+      "Bash(wc:*)",
+      "Bash(sort:*)",
+      "Bash(uniq:*)",
+      "Bash(cut:*)",
+      "Bash(tr:*)",
+      "Bash(TRASH_DIR=*)",
+      "Bash(while read file)",
+      "Bash(do echo \"  - $file\")",
+      "Bash(done echo \"\" echo \"📁 Trash location: $TRASH_DIR\")",
+      "Bash(docker exec:*)",
+      "Bash(claude --version)",
+      "Skill(weekly-dfa-report)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

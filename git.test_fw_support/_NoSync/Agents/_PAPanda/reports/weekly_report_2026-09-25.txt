@@ -1,0 +1,22 @@
+DF Squad Weekly Report - Week Ending 25 Sep 2026
+
+Hi Navid,
+
+DF weekly highlights for your quick reference:
+
+  DFA Automation Highlights
+
+  Regone highlights:
+    - The regone-multi-debug skill progressed through implementation and testing, with the design finalised to plug DFone workflows into Regone TC failure debugging.
+    - Integration with the Regone product was aligned with Noella, structuring the skill as a parent skill for delivery; integration testing followed and the code was merged.
+    - Post-integration testing closed out the cycle, with UI bugs identified and fixed in regone-test.
+
+  ---
+  Additional / Side tasks:
+    - Focus is shifting to Platform tasks for the coming weeks, so DF updates will be intermittent; priorities are Docker image checkpoints to avoid use of stale images and a new framework for testing new images, followed by CLS view creation optimisation.
+
+  ---
+  Week summary: The regone-multi-debug skill was delivered end-to-end this week — through integration, merge, and post-integration bug fixes — as focus now shifts to upcoming Platform-track work on Docker image checkpoints and CLS view optimisation.
+
+  Regards,
+  Chai.

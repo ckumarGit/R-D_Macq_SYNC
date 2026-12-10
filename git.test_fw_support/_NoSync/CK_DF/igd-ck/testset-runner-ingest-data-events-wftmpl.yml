@@ -1,0 +1,425 @@
+# Source: testset/templates/wftemplate/testset_runner/testset-chai-runner-ingest-data-events-wftmpl.yml
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: testset-chai-runner-ingest-data-events-wftmpl
+  namespace: auth
+spec:
+  entrypoint: main
+  onExit: exit-handler
+  arguments:
+    parameters:
+      # Required parameters for data_events INSERT
+      - name: event_source
+        default: ""
+      - name: business_date
+        default: ""
+      - name: schema
+        default: ""
+      - name: table
+        default: ""
+      - name: batch_id
+        default: ""
+      # Optional parameters with defaults
+      - name: has_tech_exceptions
+        default: "null"
+      - name: has_bus_exceptions
+        default: "false"
+      - name: snap_config_id
+        default: "null"
+      - name: snap_config_version
+        default: "null"
+      - name: snap_manifest_id
+        default: "null"
+      - name: data_label
+        default: ""
+      - name: wf_events
+        default: "null"
+      - name: orchestration_config_id
+        default: "null"
+      - name: is_complete
+        default: "false"
+  serviceAccountName: argo-workflows-server
+  volumes:
+    # AWS IAM token volume (from snap-d3 lines 37-45)
+    - name: aws-iam-token
+      projected:
+        defaultMode: 420
+        sources:
+          - serviceAccountToken:
+              audience: sts.amazonaws.com
+              expirationSeconds: 86400
+              path: token
+    - name: testset-chai-df-data-events-lib
+      configMap:
+        name: testset-chai-df-data-events-lib
+  templates:
+    - name: main
+      inputs:
+        parameters:
+          - name: event_source
+          - name: business_date
+          - name: schema
+          - name: table
+          - name: batch_id
+          - name: has_tech_exceptions
+          - name: has_bus_exceptions
+          - name: snap_config_id
+          - name: snap_config_version
+          - name: snap_manifest_id
+          - name: data_label
+          - name: wf_events
+          - name: orchestration_config_id
+          - name: is_complete
+        artifacts:
+          - name: data-events-script
+            path: /data_events_script.sh
+            raw:
+              data: |
+                set -e -o pipefail
+                trap 'echo "ERROR: Data events ingestion failed at line $LINENO" >&2; exit 1' ERR
+
+                # Parameter validation - security pattern from com-tpl lines 97-100
+                echo "VALIDATION: Checking input parameters for shell injection..."
+                if [[ "$EVENT_SOURCE" =~ [\''!$&|;><`!\"'] ]]; then
+                  echo "ERROR: Invalid characters in event_source parameter"
+                  exit 2
+                fi
+                if [[ "$BUSINESS_DATE" =~ [\''!$&|;><`!\"'] ]]; then
+                  echo "ERROR: Invalid characters in business_date parameter"
+                  exit 2
+                fi
+                if [[ "$SCHEMA" =~ [\''!$&|;><`!\"'] ]]; then
+                  echo "ERROR: Invalid characters in schema parameter"
+                  exit 2
+                fi
+                if [[ "$TABLE" =~ [\''!$&|;><`!\"'] ]]; then
+                  echo "ERROR: Invalid characters in table parameter"
+                  exit 2
+                fi
+                if [[ "$BATCH_ID" =~ [\''!$&|;><`!\"'] ]]; then
+                  echo "ERROR: Invalid characters in batch_id parameter"
+                  exit 2
+                fi
+
+                # Required parameter validation
+                if [[ -z "$EVENT_SOURCE" || -z "$BUSINESS_DATE" || -z "$SCHEMA" || -z "$TABLE" || -z "$BATCH_ID" ]]; then
+                  echo "ERROR: Missing required parameters: event_source, business_date, schema, table, batch_id are all required"
+                  exit 1
+                fi
+
+                echo "STARTING: Data events ingestion for batch: $BATCH_ID"
+                echo "   Schema: $SCHEMA, Table: $TABLE, Source: $EVENT_SOURCE"
+
+                # Execute Python module - pattern from com-tpl lines 102-110
+                python -c "
+                import os
+                import logging
+                from testset_df_data_events_insert import data_events_ingestion
+                logging.info('Starting data events ingestion workflow')
+                data_events_ingestion()
+                logging.info('Data events ingestion workflow completed')
+                "
+                RC=$?; if [ $RC -ne 0 ]; then exit "$RC"; fi
+
+                echo "COMPLETED: Data events ingestion workflow completed"
+      container:
+        # Container image (from snap-d3 line 94, com-tpl line 42)
+        image: 842602630922.dkr.ecr.ap-southeast-2.amazonaws.com/quasar.dataeks.evn.ecr/automation-image:0.0.91
+        command: ["/bin/bash", "-c"]
+        args: ["bash /data_events_script.sh; RC=$?; if [ $RC -ne 0 ]; then exit $RC; fi"]
+        envFrom:
+          # AppRole config (from both references)
+          - configMapRef:
+              name: approle-config
+        env:
+          - name: AWS_WEB_IDENTITY_TOKEN_FILE
+            value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+          - name: AWS_DEFAULT_REGION
+            value: ap-southeast-2
+          # API user (from snap-d3 lines 105-106)
+          - name: API_USER
+            value: "cgmev_eveqa_dev"
+          # Aurora database connection (from snap-d3 lines 107-111)
+          - name: AURORA_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: argo-postgres-config
+                key: password
+          # Application name for data_events ingestion
+          - name: AURORA_APPLICATION_NAME
+            value: data_events_ingestion
+          # Workflow parameters as environment variables for Python module
+          - name: EVENT_SOURCE
+            value: "{{inputs.parameters.event_source}}"
+          - name: BUSINESS_DATE
+            value: "{{inputs.parameters.business_date}}"
+          - name: SCHEMA
+            value: "{{inputs.parameters.schema}}"
+          - name: TABLE
+            value: "{{inputs.parameters.table}}"
+          - name: BATCH_ID
+            value: "{{inputs.parameters.batch_id}}"
+          - name: HAS_TECH_EXCEPTIONS
+            value: "{{inputs.parameters.has_tech_exceptions}}"
+          - name: HAS_BUS_EXCEPTIONS
+            value: "{{inputs.parameters.has_bus_exceptions}}"
+          - name: SNAP_CONFIG_ID
+            value: "{{inputs.parameters.snap_config_id}}"
+          - name: SNAP_CONFIG_VERSION
+            value: "{{inputs.parameters.snap_config_version}}"
+          - name: SNAP_MANIFEST_ID
+            value: "{{inputs.parameters.snap_manifest_id}}"
+          - name: DATA_LABEL
+            value: "{{inputs.parameters.data_label}}"
+          - name: WF_EVENTS
+            value: "{{inputs.parameters.wf_events}}"
+          - name: ORCHESTRATION_CONFIG_ID
+            value: "{{inputs.parameters.orchestration_config_id}}"
+          - name: IS_COMPLETE
+            value: "{{inputs.parameters.is_complete}}"
+        volumeMounts:
+          - name: aws-iam-token
+            mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+          - name: testset-chai-df-data-events-lib
+            mountPath: /testset_df_data_events_insert.py
+            subPath: testset_df_data_events_insert.py
+      outputs:
+        parameters:
+          - name: event_id
+            valueFrom:
+              path: /tmp/event_id.txt
+    - name: exit-handler
+      steps:
+        - - name: exit
+            templateRef:
+              name: generic-send-failure-email
+              template: sendmail
+            arguments:
+              parameters:
+                - name: additional-body-msg
+                  value: "Data Events Ingestion Failed"
+                - name: subject
+                  value: "Data Events Ingestion Failed"
+                - name: recipients
+                  value: "chaithanya.kumar@macquarie.com"
+                - name: workflowname
+                  value: "{{workflow.name}}"
+            # This should never trigger - we want it to trigger our failure step within the main template
+            # This is here just to appease the linter
+            when: "{{workflow.status}} == Sentient"
+---
+# Source: testset/templates/script/automation-testset/testset_df_data_events_insert.yaml
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: testset-chai-df-data-events-lib
+  namespace: auth
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true
+data:
+  testset_df_data_events_insert.py: | #py
+    #!/usr/bin/env python3
+    """
+    Data Events Ingestion Module
+
+    Provides secure parameterized INSERT functionality for meta.data_events table
+    with schema validation and SQL injection prevention.
+    """
+
+    import os
+    import sys
+    import pandas as pd
+    from sqlalchemy import text
+    from testset_lib_aurora_utils import AuroraUtils  # pytype: disable=import-error
+    from testset_lib_logger import logger  # pytype: disable=import-error
+
+
+    def validate_schema_pattern(schema):
+        """
+        Validate schema against allowed patterns for security.
+
+        Args:
+            schema (str): Schema name to validate
+
+        Returns:
+            tuple: (is_valid, message)
+        """
+        allowed_patterns = [
+            'src_futures_odin',
+            'src_marco',
+            'mts_ref_data',
+            'src_floc',
+            'src_testset_runner'
+        ]
+
+        for pattern in allowed_patterns:
+            if schema.startswith(pattern):
+                return True, f"Schema '{schema}' matches allowed pattern '{pattern}'"
+
+        return False, f"Schema '{schema}' not in allowed patterns: {allowed_patterns}"
+
+
+    def validate_event_source(event_source):
+        """
+        Validate event_source against known valid values.
+
+        Args:
+            event_source (str): Event source to validate
+
+        Returns:
+            tuple: (is_valid, message)
+        """
+        valid_sources = ['onboarding', 'orchestration', 'snapshots']
+
+        if event_source in valid_sources:
+            return True, f"Event source '{event_source}' is valid"
+        else:
+            return False, f"Event source '{event_source}' not in valid sources: {valid_sources}"
+
+
+    def data_events_ingestion():
+        """
+        Main entry point for data events ingestion workflow.
+        Reads parameters from environment variables and executes INSERT.
+        """
+        try:
+            logger.info('Starting data events ingestion')
+
+            # Read parameters from environment variables (set by workflow)
+            event_source = os.getenv('EVENT_SOURCE', '').strip()
+            business_date = os.getenv('BUSINESS_DATE', '').strip()
+            schema = os.getenv('SCHEMA', '').strip()
+            table = os.getenv('TABLE', '').strip()
+            batch_id = os.getenv('BATCH_ID', '').strip()
+
+            # Optional parameters
+            has_tech_exceptions_str = os.getenv('HAS_TECH_EXCEPTIONS', 'null').strip()
+            has_bus_exceptions_str = os.getenv('HAS_BUS_EXCEPTIONS', 'false').strip()
+            snap_config_id_str = os.getenv('SNAP_CONFIG_ID', 'null').strip()
+            snap_config_version_str = os.getenv('SNAP_CONFIG_VERSION', 'null').strip()
+            snap_manifest_id_str = os.getenv('SNAP_MANIFEST_ID', 'null').strip()
+            data_label = os.getenv('DATA_LABEL', '').strip()
+            wf_events_str = os.getenv('WF_EVENTS', 'null').strip()
+            orchestration_config_id_str = os.getenv('ORCHESTRATION_CONFIG_ID', 'null').strip()
+            is_complete_str = os.getenv('IS_COMPLETE', 'false').strip()
+
+            logger.info(f'Parameters: event_source={event_source}, schema={schema}, table={table}, batch_id={batch_id}')
+
+            # Validate required parameters
+            if not all([event_source, business_date, schema, table, batch_id, data_label]):
+                raise ValueError("Missing required parameters: event_source, business_date, schema, table, batch_id, data_label are all required")
+
+            # Schema pattern validation for security
+            is_valid_schema, schema_message = validate_schema_pattern(schema)
+            if not is_valid_schema:
+                raise ValueError(f"Schema validation failed: {schema_message}")
+
+            logger.info(f"Schema validation passed: {schema_message}")
+
+            # Event source validation
+            is_valid_source, source_message = validate_event_source(event_source)
+            if not is_valid_source:
+                raise ValueError(f"Event source validation failed: {source_message}")
+
+            logger.info(f"Event source validation passed: {source_message}")
+
+            # Convert optional parameters
+            has_tech_exceptions = None if has_tech_exceptions_str == 'null' else (has_tech_exceptions_str.lower() == 'true')
+            has_bus_exceptions = has_bus_exceptions_str.lower() == 'true'
+            snap_config_id = None if snap_config_id_str == 'null' else int(snap_config_id_str)
+            snap_config_version = None if snap_config_version_str == 'null' else int(snap_config_version_str)
+            snap_manifest_id = None if snap_manifest_id_str == 'null' else int(snap_manifest_id_str)
+            wf_events = None if wf_events_str == 'null' else wf_events_str
+            orchestration_config_id = None if orchestration_config_id_str == 'null' else orchestration_config_id_str
+            is_complete = is_complete_str.lower() == 'true'
+
+            # Format SQL values safely (following working reference f-string pattern)
+            def format_sql_value(value):
+                if value is None:
+                    return 'NULL'
+                elif isinstance(value, bool):
+                    return 'true' if value else 'false'
+                elif isinstance(value, str):
+                    # Escape single quotes for SQL injection prevention
+                    return f"'{value.replace(chr(39), chr(39)+chr(39))}'"
+                else:
+                    return f"'{value}'"
+
+            # Build INSERT query using f-string (following working reference pattern)
+            insert_query = f"""
+            INSERT INTO meta.data_events (
+                event_source,
+                event_time,
+                business_date,
+                has_tech_exceptions,
+                has_bus_exceptions,
+                "schema",
+                "table",
+                batch_id,
+                snap_config_id,
+                snap_config_version,
+                snap_manifest_id,
+                data_label,
+                wf_events,
+                orchestration_config_id,
+                is_complete
+            ) VALUES (
+                {format_sql_value(event_source)},
+                NOW(),
+                '{business_date}'::DATE,
+                {format_sql_value(has_tech_exceptions)},
+                {format_sql_value(has_bus_exceptions)}::BOOLEAN,
+                {format_sql_value(schema)},
+                {format_sql_value(table)},
+                {format_sql_value(batch_id)},
+                {format_sql_value(snap_config_id)},
+                {format_sql_value(snap_config_version)},
+                {format_sql_value(snap_manifest_id)},
+                {format_sql_value(data_label)},
+                {format_sql_value(wf_events)},
+                {format_sql_value(orchestration_config_id)},
+                {format_sql_value(is_complete)}::BOOLEAN
+            ) RETURNING event_id;
+            """
+
+            logger.info(f'Executing INSERT for batch_id: {batch_id}')
+            logger.info(f'Generated SQL: {insert_query}')
+
+            # AuroraUtils lazy-inits the engine; call _ensure_aurora_engine before
+            # touching .aurora_engine, otherwise it's None. .begin() guarantees
+            # the INSERT commits — execute_query uses .connect() which does not.
+            utils = AuroraUtils()
+            utils._ensure_aurora_engine()
+            with utils.aurora_engine.begin() as conn:
+                logger.info(f"AuroraDB DML+RETURNING executing: {insert_query}")
+                result_df = pd.read_sql(text(insert_query), conn)
+
+            if result_df is not None and not result_df.empty:
+                # Extract event_id from the returned DataFrame
+                event_id = result_df.iloc[0, 0]  # First row, first column
+                logger.info(f'Data event inserted successfully - Generated event_id: {event_id}')
+
+                # Write actual event_id to output file for Argo workflow
+                with open('/tmp/event_id.txt', 'w') as f:
+                    f.write(str(event_id))
+
+                logger.info('Data events ingestion completed successfully')
+
+            else:
+                logger.error('Data event insertion failed - No data returned')
+                with open('/tmp/event_id.txt', 'w') as f:
+                    f.write('FAILED: INSERT_NO_DATA')
+                sys.exit(1)
+
+        except ValueError as e:
+            logger.error(f'Validation error: {e}')
+            with open('/tmp/event_id.txt', 'w') as f:
+                f.write(f'VALIDATION_ERROR: {str(e)}')
+            sys.exit(1)
+
+        except Exception as e:
+            logger.error(f'Unexpected error: {e}')
+            with open('/tmp/event_id.txt', 'w') as f:
+                f.write(f'UNEXPECTED_ERROR: {str(e)}')
+            sys.exit(1)

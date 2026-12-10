@@ -1,0 +1,24 @@
+
+Summary: Refactor RLS automation to remove hard coded credentials and user names, sourcing all sensitive values from Argo workflow environment variables.
+
+Aim:
+Eliminate hard coding of sensitive credentials and user names in the RLS automation code by deriving all such values from Argo workflow environment variables.
+
+Background:
+Currently, the following lines in `row_level_security_automation.py` hard code credentials and user names:
+
+    credentials = {'cgmev_qa1': '********', 'cgmev_qa2':'********', "redshift":"********", "cgmev_qa_sec_auto_1":"********", "cgmev_qa_sec_auto_2":"********", "cgmev_security_qa4":"********"}
+    REDSHIFT_USERNAME = 'redshift'
+    REDSHIFT_SUPERUSER_NAME = 'cgmev_security_qa4'
+
+Requirements:
+1. Refactor the code so that all credentials and user names are injected via environment variables, ideally set by the Argo workflow.
+2. The script should read these values at runtime using `os.environ.get()` or similar, and not contain any hard coded secrets or user names.
+3. Document the required environment variables in the code and/or deployment YAML.
+4. Update any related documentation or deployment manifests to ensure the workflow passes these variables securely.
+
+Definition of Done (DoD):
+1. All hard coded credentials and user names are removed from the code.
+2. The script reads all sensitive values from environment variables.
+3. The Argo workflow is updated to pass the required environment variables.
+4. Code is reviewed and tested to confirm no secrets are present in the source.

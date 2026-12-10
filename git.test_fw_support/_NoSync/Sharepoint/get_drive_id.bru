@@ -1,0 +1,30 @@
+meta {
+  name: get_drive_id
+  type: http
+  seq: 5
+}
+
+get {
+  url: https://graph.microsoft.com/v1.0/sites/{{site_id}}/drives
+  body: formUrlEncoded
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: https://login.microsoftonline.com/{{TENANT_ID}}/oauth2/v2.0/token
+  refresh_token_url: 
+  client_id: {{CLIENT_ID}}
+  client_secret: {{CLIENT_SECRET}}
+  scope: https://graph.microsoft.com/.default
+  credentials_placement: basic_auth_header
+  credentials_id: credentials
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: false
+}
+
+vars:pre-request {
+  site_id: macquariegroup.sharepoint.com,fbdddf99-ba75-4960-b93e-6888d237b652,ae9e8717-d6fa-44fc-832d-c9ca88e2efd4
+}

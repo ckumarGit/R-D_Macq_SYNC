@@ -1,0 +1,27 @@
+DFA Squad Weekly Report - Week Ending June 5, 2026
+
+Automation Highlights
+
+RLS (MTS Access Enhancement)
+• RLS regression test cases successfully executed on the older image version, validating the platform fat-finger issue identified for the RLS MTS Access enhancement
+
+RLS uplift with latest image
+• RLS debugging in progress on image version 0.66 to confirm behaviour against the latest baseline
+
+DF Regression Workflows
+• All DF regression workflows uplifted from image 0.60 to 0.66.
+• Shared config-map issue that blocked DF regression workflow status updates was diagnosed and resolved through a targeted config-map fix, restoring full status reporting
+
+Offline Deployment
+• Offline deployment of the workflow completed successfully on image 0.66
+• Extended timeline of one day was incurred due to a missing package in images >= 0.62; the gap is now resolved in image 0.66
+
+---
+
+Additional / Side tasks:
+
+• Snapshot Agent (now available in master) was leveraged during regression debugging and proved effective in accelerating issue isolation
+
+---
+
+Week delivered the full DF regression uplift to image 0.66 alongside completion of offline deployment and validation of the RLS MTS Access platform issue, with the newly available Snapshot Agent contributing to faster regression debugging.

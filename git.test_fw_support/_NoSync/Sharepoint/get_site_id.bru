@@ -1,0 +1,30 @@
+meta {
+  name: get_site_id
+  type: http
+  seq: 3
+}
+
+get {
+  url: https://graph.microsoft.com/v1.0/sites/{{SHAREPOINT_DOMAIN}}:{{SITE_PATH}}
+  body: formUrlEncoded
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: https://login.microsoftonline.com/{{TENANT_ID}}/oauth2/v2.0/token
+  refresh_token_url: 
+  client_id: {{CLIENT_ID}}
+  client_secret: {{CLIENT_SECRET}}
+  scope: https://graph.microsoft.com/.default
+  credentials_placement: basic_auth_header
+  credentials_id: credentials
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: false
+}
+
+body:form-urlencoded {
+  grant_type: client_credentials
+}

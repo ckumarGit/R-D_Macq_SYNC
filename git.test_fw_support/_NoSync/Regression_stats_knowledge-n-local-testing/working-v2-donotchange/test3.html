@@ -1,0 +1,953 @@
+<!DOCTYPE html><html><head><title>Regression Report 2026-06-08_020403</title><style>
+            @page {
+                size: A4;
+                margin: 10mm;
+            }
+            body {
+                font-family: Arial, sans-serif;
+            }
+            table {
+                width: 80%;
+                border-collapse: collapse;
+                margin-left: 0; /* Align the table to the left */
+            }
+            th, td {
+                border: 1px solid #000;
+                padding: 8px;
+                text-align: left;
+            }
+            th:first-child, td:first-child {
+                width: 25%;
+            }
+            th:not(:first-child), td:not(:first-child) {
+                width: calc(75% / (100% - 25%));
+            }
+            p {
+                margin: 0;
+            }
+            h2, h3, h4 {
+                margin-bottom: 0;
+            }
+            </style></head><body><h1><p>Regression Report For The Period Of 2026/05/01 To 2026/05/31</p></h1><p><i>&emsp;
+        This comprehensive report provides an in-depth analysis of regression testing conducted for various test cases (TCs) from 2026/05/01 to 2026/05/31.<br>
+        &emsp;The report is divided into several sections, each focusing on different aspects of the regression testing process.<br>
+        &emsp;Below is the list of different sections in this report:
+        </i></p><ol id='section-list'><li>Historic Test Case Count.</li><li>Test Case Count by each sub-group for the period of 2026/05/01 to 2026/05/31.</li><li>Execution Summary for the period of 2026/05/01 to 2026/05/31</li><li>Regression Issues by Workflow Group (Open & Closed).</li><li>Regression issues By Status and Category, Raised between 2026/05/01 AND 2026/05/31</li><li>Story Ticket(s) raised between 2026/05/01 AND 2026/05/31</li><li>Test Case Coverage as on 2026-06-08_020403</li></ol><h2><p>Historic Test Case Count.</p></h2><p><i> &emsp;
+        This section provides a historical overview of average number of TCs executed during 2026/05/01 - 2026/05/31 and for the previous 0 cycle(s). </i></p><h3><p><i>Table 1: Test Case Count By Deliverables (Historical View)</i></p></h3>
+    <div style="width: 100%; overflow-x: auto;">
+        <table>
+            <table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>GROUP NAME / Dates(YYYYMMDD)</th>
+      <th>20260501 - 20260531</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>177</td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>180</td>
+    </tr>
+    <tr>
+      <td>OVERALL</td>
+      <td>357</td>
+    </tr>
+  </tbody>
+</table>
+        </table>
+    </div>
+    <h2><p>Test Case Count By Each Sub-Group For The Period Of 2026/05/01 To 2026/05/31.</p></h2><p><i> &emsp;
+        This section provides a detailed breakdown of the test case count by each sub-group for the period of 2026/05/01 to 2026/05/31 and for the previous 0 cycle(s).
+        Each TC count number is hyperlinked to the list of unique TCs executed.
+        </i></p><h3><p><i>Table 2: Test Case Count By Sub-Group</i></p></h3>
+    <div style="width: 100%; overflow-x: auto;">
+        <table>
+            <table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Deliverables</th>
+      <th>Sub-Group</th>
+      <th>TC Count</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-Complex-DF3</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-33073, CGMDE-33075, CGMDE-33076, CGMDE-33077, CGMDE-33078, CGMDE-33079, CGMDE-33080, CGMDE-33081, CGMDE-33082, CGMDE-33083)'>10</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-DF-Group1</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-11944, CGMDE-12793, CGMDE-12858, CGMDE-12885, CGMDE-12888, CGMDE-12893, CGMDE-12896, CGMDE-12898, CGMDE-12901, CGMDE-12913, CGMDE-12914, CGMDE-12915, CGMDE-12919, CGMDE-12920, CGMDE-12952, CGMDE-12957, CGMDE-12959, CGMDE-12969, CGMDE-12992, CGMDE-12993, CGMDE-13089, CGMDE-13145, CGMDE-13483, CGMDE-13484, CGMDE-13502, CGMDE-17944, CGMDE-17945, CGMDE-18238)'>28</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-DF-Group2</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-18268, CGMDE-18324, CGMDE-18325, CGMDE-18898, CGMDE-18900, CGMDE-18901, CGMDE-18906, CGMDE-18907, CGMDE-18908, CGMDE-19032, CGMDE-19033, CGMDE-19034, CGMDE-19098, CGMDE-19107, CGMDE-21002, CGMDE-21008, CGMDE-21012, CGMDE-42961, CGMDE-42962, CGMDE-42964, CGMDE-43003, CGMDE-43004, CGMDE-43005, CGMDE-43006, CGMDE-47683, CGMDE-47685, CGMDE-47686, CGMDE-48031)'>28</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-DF-Group1</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-21982, CGMDE-21983, CGMDE-21984, CGMDE-21986, CGMDE-21989, CGMDE-21990, CGMDE-21991, CGMDE-22786, CGMDE-22881, CGMDE-23041, CGMDE-23045, CGMDE-23824, CGMDE-24175, CGMDE-24281, CGMDE-24291, CGMDE-24297, CGMDE-24457)'>17</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-DF-Group2</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-24458, CGMDE-24459, CGMDE-24460, CGMDE-24464, CGMDE-24584, CGMDE-24586, CGMDE-24588, CGMDE-24589, CGMDE-24590, CGMDE-24592, CGMDE-24743, CGMDE-26623, CGMDE-26624, CGMDE-26838, CGMDE-27113, CGMDE-27340, CGMDE-27341)'>17</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-NBM</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-35981, CGMDE-36035, CGMDE-36036, CGMDE-36037, CGMDE-36038, CGMDE-36039, CGMDE-36040, CGMDE-36041, CGMDE-36042, CGMDE-36044, CGMDE-36045, CGMDE-36046, CGMDE-36047, CGMDE-36202, CGMDE-36897, CGMDE-36947, CGMDE-36948, CGMDE-37004, CGMDE-37039, CGMDE-37064, CGMDE-65031, CGMDE-65065, CGMDE-65082, CGMDE-65087, CGMDE-65123, CGMDE-65124, CGMDE-65125, CGMDE-65127, CGMDE-65135, CGMDE-65167, CGMDE-65171, CGMDE-65172, CGMDE-65419, CGMDE-65495)'>34</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-V3</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-33692, CGMDE-33693, CGMDE-33694, CGMDE-33695, CGMDE-33696, CGMDE-33697, CGMDE-33698, CGMDE-33699, CGMDE-33700, CGMDE-33701, CGMDE-33702)'>11</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Snapshot-DF3</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-21043, CGMDE-21082, CGMDE-21094, CGMDE-21699, CGMDE-23280, CGMDE-24892, CGMDE-24993, CGMDE-27396, CGMDE-28345, CGMDE-28346, CGMDE-28347, CGMDE-28348)'>12</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Snapshot-DF4</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-26829, CGMDE-26831, CGMDE-27178, CGMDE-27182, CGMDE-27183, CGMDE-27361, CGMDE-27362, CGMDE-27363, CGMDE-27369, CGMDE-27382, CGMDE-27383, CGMDE-27384, CGMDE-27385, CGMDE-27390, CGMDE-27391, CGMDE-27392, CGMDE-27393, CGMDE-27589, CGMDE-32920, CGMDE-32931)'>20</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-Complex-IGD</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-52050, CGMDE-52104, CGMDE-52107, CGMDE-52108, CGMDE-52109, CGMDE-52149, CGMDE-52150, CGMDE-52156, CGMDE-52177, CGMDE-52179, CGMDE-52180, CGMDE-52486, CGMDE-52753, CGMDE-52754, CGMDE-52756, CGMDE-52758, CGMDE-52760, CGMDE-52768, CGMDE-52875, CGMDE-52880, CGMDE-52886, CGMDE-52921, CGMDE-52922, CGMDE-52924, CGMDE-52927, CGMDE-52930, CGMDE-52933, CGMDE-52941, CGMDE-52942, CGMDE-52947, CGMDE-52949, CGMDE-52994, CGMDE-52997, CGMDE-52999, CGMDE-53003, CGMDE-53007, CGMDE-53011, CGMDE-53012, CGMDE-53014, CGMDE-53025, CGMDE-53026, CGMDE-53027, CGMDE-53028, CGMDE-53032, CGMDE-53034, CGMDE-53043, CGMDE-53045, CGMDE-55531)'>48</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-IGD</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-48717, CGMDE-48718, CGMDE-48719, CGMDE-48720, CGMDE-48721, CGMDE-48722, CGMDE-48724, CGMDE-48725, CGMDE-48728, CGMDE-48729, CGMDE-48730, CGMDE-48732, CGMDE-48735, CGMDE-48736, CGMDE-48744, CGMDE-48825, CGMDE-48827, CGMDE-48837, CGMDE-48838, CGMDE-50422, CGMDE-50423, CGMDE-50425, CGMDE-50426, CGMDE-50584, CGMDE-50586, CGMDE-50674, CGMDE-50675)'>27</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-OB</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-12859, CGMDE-17196, CGMDE-17197, CGMDE-17198, CGMDE-17200, CGMDE-17201, CGMDE-20108, CGMDE-20551, CGMDE-21829, CGMDE-22166, CGMDE-27016, CGMDE-33335, CGMDE-33714, CGMDE-34077, CGMDE-34900, CGMDE-42880, CGMDE-42977, CGMDE-46526, CGMDE-54851, CGMDE-56044, CGMDE-57178, CGMDE-59336, CGMDE-62542, CGMDE-63277, CGMDE-76124, CGMDE-78696)'>26</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-Dupes</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-65031, CGMDE-65065, CGMDE-65082, CGMDE-65087, CGMDE-65123, CGMDE-65124, CGMDE-65125, CGMDE-65127, CGMDE-65135, CGMDE-65167, CGMDE-65171, CGMDE-65172, CGMDE-65419, CGMDE-65495)'>14</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-HP</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-24529, CGMDE-24530, CGMDE-24532, CGMDE-24535, CGMDE-26439, CGMDE-44073, CGMDE-76344)'>7</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-NBM-IGD</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-49811, CGMDE-58155, CGMDE-58156, CGMDE-58157, CGMDE-58158, CGMDE-58159, CGMDE-58160, CGMDE-58161, CGMDE-58162, CGMDE-58163, CGMDE-58165, CGMDE-58725, CGMDE-58726, CGMDE-58727, CGMDE-58728, CGMDE-58729, CGMDE-58730, CGMDE-58731, CGMDE-58732, CGMDE-58733, CGMDE-58734, CGMDE-58735, CGMDE-58736, CGMDE-59735, CGMDE-59737, CGMDE-59738)'>26</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-Simple-IGD</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-58033, CGMDE-58040, CGMDE-58041, CGMDE-58043, CGMDE-58044, CGMDE-58046, CGMDE-58047, CGMDE-58049, CGMDE-58050, CGMDE-58052, CGMDE-58053, CGMDE-58055, CGMDE-58056, CGMDE-58057, CGMDE-58058, CGMDE-58059, CGMDE-58060, CGMDE-58065, CGMDE-58129, CGMDE-58138, CGMDE-58140, CGMDE-58141, CGMDE-58143, CGMDE-58145, CGMDE-58147, CGMDE-58148, CGMDE-58149, CGMDE-58151, CGMDE-58152, CGMDE-58154, CGMDE-58164, CGMDE-61214)'>32</a></td>
+    </tr>
+  </tbody>
+</table>
+        </table>
+    </div>
+    <h2><p>Execution Summary For The Period Of 2026/05/01 To 2026/05/31</p></h2><p><i> &emsp;
+        This section provides the execution count for each group. It includes details such as the total number of test cases executed, the total number of test cases passed, and the fail percentage.
+        </i></p><h3><p><i>Table 3: Deliverables Success Rate</i></p></h3><p><i> &emsp;
+        Next table provides further breakdown list of each group.<br><b>Note: </b>Links in below table will display the list of unique TCs from all executions.
+        </i></p>
+    <div style="width: 100%; overflow-x: auto;">
+        <table>
+            <table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Deliverables</th>
+      <th>Total TC Execution Count</th>
+      <th>Total Pass TC Execution Count</th>
+      <th>Pass %</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Data-Foundation</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-33073,CGMDE-33075,CGMDE-33076,CGMDE-33077,CGMDE-33078,CGMDE-33079,CGMDE-33080,CGMDE-33081,CGMDE-33082,CGMDE-33083,CGMDE-11944,CGMDE-12793,CGMDE-12858,CGMDE-12885,CGMDE-12888,CGMDE-12893,CGMDE-12896,CGMDE-12898,CGMDE-12901,CGMDE-12913,CGMDE-12914,CGMDE-12915,CGMDE-12919,CGMDE-12920,CGMDE-12952,CGMDE-12957,CGMDE-12959,CGMDE-12969,CGMDE-12992,CGMDE-12993,CGMDE-13089,CGMDE-13145,CGMDE-13483,CGMDE-13484,CGMDE-13502,CGMDE-17944,CGMDE-17945,CGMDE-18238,CGMDE-18268,CGMDE-18324,CGMDE-18325,CGMDE-18898,CGMDE-18900,CGMDE-18901,CGMDE-18906,CGMDE-18907,CGMDE-18908,CGMDE-19032,CGMDE-19033,CGMDE-19034,CGMDE-19098,CGMDE-19107,CGMDE-21002,CGMDE-21008,CGMDE-21012,CGMDE-42961,CGMDE-42962,CGMDE-42964,CGMDE-43003,CGMDE-43004,CGMDE-43005,CGMDE-43006,CGMDE-47683,CGMDE-47685,CGMDE-47686,CGMDE-48031,CGMDE-21982,CGMDE-21983,CGMDE-21984,CGMDE-21986,CGMDE-21989,CGMDE-21990,CGMDE-21991,CGMDE-22786,CGMDE-22881,CGMDE-23041,CGMDE-23045,CGMDE-23824,CGMDE-24175,CGMDE-24281,CGMDE-24291,CGMDE-24297,CGMDE-24457,CGMDE-24458,CGMDE-24459,CGMDE-24460,CGMDE-24464,CGMDE-24584,CGMDE-24586,CGMDE-24588,CGMDE-24589,CGMDE-24590,CGMDE-24592,CGMDE-24743,CGMDE-26623,CGMDE-26624,CGMDE-26838,CGMDE-27113,CGMDE-27340,CGMDE-27341,CGMDE-35981,CGMDE-36035,CGMDE-36036,CGMDE-36037,CGMDE-36038,CGMDE-36039,CGMDE-36040,CGMDE-36041,CGMDE-36042,CGMDE-36044,CGMDE-36045,CGMDE-36046,CGMDE-36047,CGMDE-36202,CGMDE-36897,CGMDE-36947,CGMDE-36948,CGMDE-37004,CGMDE-37039,CGMDE-37064,CGMDE-65031,CGMDE-65065,CGMDE-65082,CGMDE-65087,CGMDE-65123,CGMDE-65124,CGMDE-65125,CGMDE-65127,CGMDE-65135,CGMDE-65167,CGMDE-65171,CGMDE-65172,CGMDE-65419,CGMDE-65495,CGMDE-33692,CGMDE-33693,CGMDE-33694,CGMDE-33695,CGMDE-33696,CGMDE-33697,CGMDE-33698,CGMDE-33699,CGMDE-33700,CGMDE-33701,CGMDE-33702,CGMDE-21043,CGMDE-21082,CGMDE-21094,CGMDE-21699,CGMDE-23280,CGMDE-24892,CGMDE-24993,CGMDE-27396,CGMDE-28345,CGMDE-28346,CGMDE-28347,CGMDE-28348,CGMDE-26829,CGMDE-26831,CGMDE-27178,CGMDE-27182,CGMDE-27183,CGMDE-27361,CGMDE-27362,CGMDE-27363,CGMDE-27369,CGMDE-27382,CGMDE-27383,CGMDE-27384,CGMDE-27385,CGMDE-27390,CGMDE-27391,CGMDE-27392,CGMDE-27393,CGMDE-27589,CGMDE-32920,CGMDE-32931)'>4763</a></td>
+      <td>3859</td>
+      <td>81.02</td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-48717,CGMDE-48718,CGMDE-48719,CGMDE-48720,CGMDE-48721,CGMDE-48722,CGMDE-48724,CGMDE-48725,CGMDE-48728,CGMDE-48729,CGMDE-48730,CGMDE-48732,CGMDE-48735,CGMDE-48736,CGMDE-48744,CGMDE-48825,CGMDE-48827,CGMDE-48837,CGMDE-48838,CGMDE-50422,CGMDE-50423,CGMDE-50425,CGMDE-50426,CGMDE-50584,CGMDE-50586,CGMDE-50674,CGMDE-50675,CGMDE-52050,CGMDE-52104,CGMDE-52107,CGMDE-52108,CGMDE-52109,CGMDE-52149,CGMDE-52150,CGMDE-52156,CGMDE-52177,CGMDE-52179,CGMDE-52180,CGMDE-52486,CGMDE-52753,CGMDE-52754,CGMDE-52756,CGMDE-52758,CGMDE-52760,CGMDE-52768,CGMDE-52875,CGMDE-52880,CGMDE-52886,CGMDE-52921,CGMDE-52922,CGMDE-52924,CGMDE-52927,CGMDE-52930,CGMDE-52933,CGMDE-52941,CGMDE-52942,CGMDE-52947,CGMDE-52949,CGMDE-52994,CGMDE-52997,CGMDE-52999,CGMDE-53003,CGMDE-53007,CGMDE-53011,CGMDE-53012,CGMDE-53014,CGMDE-53025,CGMDE-53026,CGMDE-53027,CGMDE-53028,CGMDE-53032,CGMDE-53034,CGMDE-53043,CGMDE-53045,CGMDE-55531,CGMDE-12859,CGMDE-17196,CGMDE-17197,CGMDE-17198,CGMDE-17200,CGMDE-17201,CGMDE-20108,CGMDE-20551,CGMDE-21829,CGMDE-22166,CGMDE-27016,CGMDE-33335,CGMDE-33714,CGMDE-34077,CGMDE-34900,CGMDE-42880,CGMDE-42977,CGMDE-46526,CGMDE-54851,CGMDE-56044,CGMDE-57178,CGMDE-59336,CGMDE-62542,CGMDE-63277,CGMDE-76124,CGMDE-78696,CGMDE-24529,CGMDE-24530,CGMDE-24532,CGMDE-24535,CGMDE-26439,CGMDE-44073,CGMDE-76344,CGMDE-65031,CGMDE-65065,CGMDE-65082,CGMDE-65087,CGMDE-65123,CGMDE-65124,CGMDE-65125,CGMDE-65127,CGMDE-65135,CGMDE-65167,CGMDE-65171,CGMDE-65172,CGMDE-65419,CGMDE-65495,CGMDE-58033,CGMDE-58040,CGMDE-58041,CGMDE-58043,CGMDE-58044,CGMDE-58046,CGMDE-58047,CGMDE-58049,CGMDE-58050,CGMDE-58052,CGMDE-58053,CGMDE-58055,CGMDE-58056,CGMDE-58057,CGMDE-58058,CGMDE-58059,CGMDE-58060,CGMDE-58065,CGMDE-58129,CGMDE-58138,CGMDE-58140,CGMDE-58141,CGMDE-58143,CGMDE-58145,CGMDE-58147,CGMDE-58148,CGMDE-58149,CGMDE-58151,CGMDE-58152,CGMDE-58154,CGMDE-58164,CGMDE-61214,CGMDE-49811,CGMDE-58155,CGMDE-58156,CGMDE-58157,CGMDE-58158,CGMDE-58159,CGMDE-58160,CGMDE-58161,CGMDE-58162,CGMDE-58163,CGMDE-58165,CGMDE-58725,CGMDE-58726,CGMDE-58727,CGMDE-58728,CGMDE-58729,CGMDE-58730,CGMDE-58731,CGMDE-58732,CGMDE-58733,CGMDE-58734,CGMDE-58735,CGMDE-58736,CGMDE-59735,CGMDE-59737,CGMDE-59738)'>4907</a></td>
+      <td>3415</td>
+      <td>69.59</td>
+    </tr>
+    <tr>
+      <td>OVERALL</td>
+      <td>9670</td>
+      <td>7274</td>
+      <td>75.22</td>
+    </tr>
+  </tbody>
+</table>
+        </table>
+    </div>
+    <h3><p><i>Table 4: Sub Groups In Deliverables</i></p></h3><p><i> &emsp;
+        Detailed breakdown of each Deliverables.
+        </i></p>
+    <div style="width: 100%; overflow-x: auto;">
+        <table>
+            <table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Deliverables</th>
+      <th>Sub Group Name</th>
+      <th>Total TC Execution Count</th>
+      <th>Failed TC Execution Count</th>
+      <th>Fail %</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-Complex-DF3</td>
+      <td>280</td>
+      <td>21</td>
+      <td>7.50</td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-DF-Group1</td>
+      <td>784</td>
+      <td>138</td>
+      <td>17.60</td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-DF-Group2</td>
+      <td>784</td>
+      <td>33</td>
+      <td>4.21</td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-DF-Group1</td>
+      <td>510</td>
+      <td>90</td>
+      <td>17.65</td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-DF-Group2</td>
+      <td>510</td>
+      <td>117</td>
+      <td>22.94</td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-NBM</td>
+      <td>614</td>
+      <td>341</td>
+      <td>55.54</td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-V3</td>
+      <td>329</td>
+      <td>148</td>
+      <td>44.98</td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Snapshot-DF3</td>
+      <td>372</td>
+      <td>0</td>
+      <td>0.00</td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Snapshot-DF4</td>
+      <td>580</td>
+      <td>16</td>
+      <td>2.76</td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-Complex-IGD</td>
+      <td>1296</td>
+      <td>395</td>
+      <td>30.48</td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-IGD</td>
+      <td>756</td>
+      <td>57</td>
+      <td>7.54</td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-OB</td>
+      <td>706</td>
+      <td>131</td>
+      <td>18.56</td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-Dupes</td>
+      <td>364</td>
+      <td>115</td>
+      <td>31.59</td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-HP</td>
+      <td>137</td>
+      <td>86</td>
+      <td>62.77</td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-NBM-IGD</td>
+      <td>704</td>
+      <td>316</td>
+      <td>44.89</td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-Simple-IGD</td>
+      <td>944</td>
+      <td>392</td>
+      <td>41.53</td>
+    </tr>
+    <tr>
+      <td>OVERALL</td>
+      <td>TOTAL</td>
+      <td>9670</td>
+      <td>2396</td>
+      <td>24.78</td>
+    </tr>
+  </tbody>
+</table>
+        </table>
+    </div>
+    <h2><p>Regression Issues By Workflow Group (Open & Closed).</p></h2><p><i> &emsp;
+        This subsection categorizes all the regression issues that were open when this report was generated, along with issues that were closed during the report generation period. These issues are grouped into sub-categories based on workflow groups.
+        </i></p><br><b>Issues By Groups</b><br><table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Deliverables</th>
+      <th>Sub Group Name</th>
+      <th>Open Issues</th>
+      <th>Closed Issues</th>
+      <th>JIRA Links</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-Complex-DF3</td>
+      <td>CGMDE-41143</td>
+      <td>CGMDATAT-481</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-41143)'>Open_Issues</a> <a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-481)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-DF-Group1</td>
+      <td></td>
+      <td>CGMDATAT-481, CGMDATAT-556</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-481,CGMDATAT-556)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-DF-Group2</td>
+      <td></td>
+      <td>CGMDATAT-481</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-481)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-DF-Group1</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-DF-Group2</td>
+      <td>CGMDE-51282</td>
+      <td></td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-51282)'>Open_Issues</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-NBM</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-V3</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Snapshot-DF3</td>
+      <td></td>
+      <td>CGMDATAT-556, CGMDATAT-142</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-556,CGMDATAT-142)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Snapshot-DF4</td>
+      <td>CGMDATAT-284</td>
+      <td>CGMDATAT-556, CGMDATAT-492, CGMDATAT-142, CGMDATAT-189</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-284)'>Open_Issues</a> <a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-556,CGMDATAT-492,CGMDATAT-142,CGMDATAT-189)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-IGD</td>
+      <td></td>
+      <td>CGMDATAT-481</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-481)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-Complex-IGD</td>
+      <td></td>
+      <td>CGMDATAT-307, CGMDATAT-283, CGMDATAT-481</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-307,CGMDATAT-283,CGMDATAT-481)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-OB</td>
+      <td>CGMDE-45315, CGMDE-27328</td>
+      <td></td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-45315,CGMDE-27328)'>Open_Issues</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-HP</td>
+      <td></td>
+      <td>CGMDATAT-212</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-212)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-Dupes</td>
+      <td>CGMDE-72966</td>
+      <td></td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-72966)'>Open_Issues</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-Simple-IGD</td>
+      <td>CGMDE-72681</td>
+      <td>CGMDATAT-161</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-72681)'>Open_Issues</a> <a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-161)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-NBM-IGD</td>
+      <td></td>
+      <td>CGMDATAT-214, CGMDATAT-213</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-214,CGMDATAT-213)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>Un-Mapped</td>
+      <td>Unknown</td>
+      <td>CGMDATAT-202, CGMDATAT-182, CGMDE-70682, CGMDE-74233, CGMDE-45582, CGMDE-71494, CGMDE-73717, CGMDE-66749, CGMDATAT-69, CGMDE-70813, CGMDATAT-285, CGMDE-45585, CGMDE-74218, CGMDE-69421, CGMDATAT-223, CGMDE-66755, CGMDE-70632, CGMDE-33272, CGMDATAT-453, CGMDE-32775, CGMDE-66746, CGMDE-70820, CGMDATAT-357, CGMDATAT-150, CGMDE-54901, CGMDATAT-364, CGMDE-70005, CGMDE-45347, CGMDE-34089, CGMDE-70287, CGMDE-45577, CGMDE-41146, CGMDATAT-437, CGMDE-70823, CGMDE-26784, CGMDE-74264, CGMDE-45334</td>
+      <td>CGMDATAT-257, CGMDATAT-312, CGMDATAT-491, CGMDATAT-72, CGMDATAT-221, CGMDATAT-222, CGMDATAT-203, CGMDATAT-67, CGMDATAT-148, CGMDATAT-315, CGMDATAT-218, CGMDATAT-425, CGMDATAT-313, CGMDATAT-215, CGMDATAT-219, CGMDATAT-420, CGMDATAT-217, CGMDATAT-366, CGMDATAT-216, CGMDATAT-160</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-202,CGMDATAT-182,CGMDE-70682,CGMDE-74233,CGMDE-45582,CGMDE-71494,CGMDE-73717,CGMDE-66749,CGMDATAT-69,CGMDE-70813,CGMDATAT-285,CGMDE-45585,CGMDE-74218,CGMDE-69421,CGMDATAT-223,CGMDE-66755,CGMDE-70632,CGMDE-33272,CGMDATAT-453,CGMDE-32775,CGMDE-66746,CGMDE-70820,CGMDATAT-357,CGMDATAT-150,CGMDE-54901,CGMDATAT-364,CGMDE-70005,CGMDE-45347,CGMDE-34089,CGMDE-70287,CGMDE-45577,CGMDE-41146,CGMDATAT-437,CGMDE-70823,CGMDE-26784,CGMDE-74264,CGMDE-45334)'>Open_Issues</a> <a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-257,CGMDATAT-312,CGMDATAT-491,CGMDATAT-72,CGMDATAT-221,CGMDATAT-222,CGMDATAT-203,CGMDATAT-67,CGMDATAT-148,CGMDATAT-315,CGMDATAT-218,CGMDATAT-425,CGMDATAT-313,CGMDATAT-215,CGMDATAT-219,CGMDATAT-420,CGMDATAT-217,CGMDATAT-366,CGMDATAT-216,CGMDATAT-160)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>All Deliverables</td>
+      <td>All Sub Groups</td>
+      <td>CGMDATAT-202, CGMDATAT-182, CGMDE-70682, CGMDE-72966, CGMDE-74233, CGMDE-45334, CGMDE-45315, CGMDE-45582, CGMDE-71494, CGMDE-73717, CGMDE-66749, CGMDATAT-69, CGMDE-70813, CGMDATAT-285, CGMDE-45585, CGMDE-72681, CGMDE-74218, CGMDATAT-223, CGMDE-66755, CGMDE-70632, CGMDE-33272, CGMDE-51282, CGMDATAT-453, CGMDE-32775, CGMDE-41143, CGMDE-66746, CGMDATAT-284, CGMDE-70820, CGMDATAT-357, CGMDATAT-150, CGMDE-54901, CGMDATAT-364, CGMDE-70005, CGMDE-45347, CGMDE-34089, CGMDE-70287, CGMDE-45577, CGMDE-41146, CGMDATAT-437, CGMDE-70823, CGMDE-26784, CGMDE-74264, CGMDE-69421, CGMDE-27328</td>
+      <td>CGMDATAT-257, CGMDATAT-148, CGMDATAT-315, CGMDATAT-312, CGMDATAT-218, CGMDATAT-307, CGMDATAT-214, CGMDATAT-491, CGMDATAT-160, CGMDATAT-283, CGMDATAT-425, CGMDATAT-366, CGMDATAT-189, CGMDATAT-313, CGMDATAT-161, CGMDATAT-556, CGMDATAT-72, CGMDATAT-215, CGMDATAT-219, CGMDATAT-142, CGMDATAT-213, CGMDATAT-221, CGMDATAT-481, CGMDATAT-492, CGMDATAT-222, CGMDATAT-420, CGMDATAT-217, CGMDATAT-212, CGMDATAT-203, CGMDATAT-216, CGMDATAT-67</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-202,CGMDATAT-182,CGMDE-70682,CGMDE-72966,CGMDE-74233,CGMDE-45334,CGMDE-45315,CGMDE-45582,CGMDE-71494,CGMDE-73717,CGMDE-66749,CGMDATAT-69,CGMDE-70813,CGMDATAT-285,CGMDE-45585,CGMDE-72681,CGMDE-74218,CGMDATAT-223,CGMDE-66755,CGMDE-70632,CGMDE-33272,CGMDE-51282,CGMDATAT-453,CGMDE-32775,CGMDE-41143,CGMDE-66746,CGMDATAT-284,CGMDE-70820,CGMDATAT-357,CGMDATAT-150,CGMDE-54901,CGMDATAT-364,CGMDE-70005,CGMDE-45347,CGMDE-34089,CGMDE-70287,CGMDE-45577,CGMDE-41146,CGMDATAT-437,CGMDE-70823,CGMDE-26784,CGMDE-74264,CGMDE-69421,CGMDE-27328)'>Open_Issues</a> <a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-257,CGMDATAT-148,CGMDATAT-315,CGMDATAT-312,CGMDATAT-218,CGMDATAT-307,CGMDATAT-214,CGMDATAT-491,CGMDATAT-160,CGMDATAT-283,CGMDATAT-425,CGMDATAT-366,CGMDATAT-189,CGMDATAT-313,CGMDATAT-161,CGMDATAT-556,CGMDATAT-72,CGMDATAT-215,CGMDATAT-219,CGMDATAT-142,CGMDATAT-213,CGMDATAT-221,CGMDATAT-481,CGMDATAT-492,CGMDATAT-222,CGMDATAT-420,CGMDATAT-217,CGMDATAT-212,CGMDATAT-203,CGMDATAT-216,CGMDATAT-67)'>Closed_Issues</a></td>
+    </tr>
+  </tbody>
+</table><h2><p>Regression Issues By Status And Category, Raised Between 2026/05/01 And 2026/05/31</p></h2><p><i> &emsp;
+        This subsection categorizes all the regression issues raised in the given period by their current status, and they are grouped into sub-category.
+        </i></p><h4><p>ISSUES BY STATUS</p></h4>
+    <div style="width: 100%; overflow-x: auto;">
+        <table>
+            <table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Issue Status</th>
+      <th>Issue Count</th>
+      <th>Issue List</th>
+      <th>JIRA Links</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>done</td>
+      <td>6</td>
+      <td>CGMDATAT-420, CGMDATAT-425, CGMDATAT-481, CGMDATAT-491, CGMDATAT-492, CGMDATAT-556</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-420,CGMDATAT-425,CGMDATAT-481,CGMDATAT-491,CGMDATAT-492,CGMDATAT-556)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>to do</td>
+      <td>2</td>
+      <td>CGMDATAT-437, CGMDATAT-453</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-437,CGMDATAT-453)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>All Issues</td>
+      <td>8</td>
+      <td>CGMDATAT-556, CGMDATAT-491, CGMDATAT-437, CGMDATAT-425, CGMDATAT-481, CGMDATAT-420, CGMDATAT-492, CGMDATAT-453</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-556,CGMDATAT-491,CGMDATAT-437,CGMDATAT-425,CGMDATAT-481,CGMDATAT-420,CGMDATAT-492,CGMDATAT-453)'>Open in JIRA</a></td>
+    </tr>
+  </tbody>
+</table>
+        </table>
+    </div>
+    <h4><p>ISSUES BY CATEGORY</p></h4>
+    <div style="width: 100%; overflow-x: auto;">
+        <table>
+            <table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Category_Name</th>
+      <th>Issue Count</th>
+      <th>Issue List</th>
+      <th>JIRA Links</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>unplanned_changes</td>
+      <td>0</td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>platform_bug</td>
+      <td>1</td>
+      <td>CGMDATAT-491</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-491)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>platform_backlog</td>
+      <td>0</td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>automation_backlog</td>
+      <td>0</td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>automation_bug</td>
+      <td>3</td>
+      <td>CGMDATAT-481, CGMDATAT-492, CGMDATAT-556</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-481,CGMDATAT-492,CGMDATAT-556)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>ungrouped</td>
+      <td>4</td>
+      <td>CGMDATAT-420, CGMDATAT-425, CGMDATAT-437, CGMDATAT-453</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-420,CGMDATAT-425,CGMDATAT-437,CGMDATAT-453)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>All Issues</td>
+      <td>8</td>
+      <td>CGMDATAT-556, CGMDATAT-491, CGMDATAT-437, CGMDATAT-425, CGMDATAT-420, CGMDATAT-481, CGMDATAT-492, CGMDATAT-453</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-556,CGMDATAT-491,CGMDATAT-437,CGMDATAT-425,CGMDATAT-420,CGMDATAT-481,CGMDATAT-492,CGMDATAT-453)'>Open in JIRA</a></td>
+    </tr>
+  </tbody>
+</table>
+        </table>
+    </div>
+    <br><b>Issues By Groups</b><br><table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Deliverables</th>
+      <th>Sub Group Name</th>
+      <th>Open Issues</th>
+      <th>Closed Issues</th>
+      <th>JIRA Links</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-Complex-DF3</td>
+      <td></td>
+      <td>CGMDATAT-481</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-481)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-DF-Group1</td>
+      <td></td>
+      <td>CGMDATAT-481, CGMDATAT-556</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-481,CGMDATAT-556)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-DF-Group2</td>
+      <td></td>
+      <td>CGMDATAT-481</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-481)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-DF-Group1</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-DF-Group2</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-NBM</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-V3</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Snapshot-DF3</td>
+      <td></td>
+      <td>CGMDATAT-556</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-556)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Snapshot-DF4</td>
+      <td></td>
+      <td>CGMDATAT-492, CGMDATAT-556</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-492,CGMDATAT-556)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-IGD</td>
+      <td></td>
+      <td>CGMDATAT-481</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-481)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-Complex-IGD</td>
+      <td></td>
+      <td>CGMDATAT-481</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-481)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-OB</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-HP</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-Dupes</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-Simple-IGD</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-NBM-IGD</td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Un-Mapped</td>
+      <td>Unknown</td>
+      <td>CGMDATAT-437, CGMDATAT-453</td>
+      <td>CGMDATAT-491, CGMDATAT-425, CGMDATAT-420</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-437,CGMDATAT-453)'>Open_Issues</a> <a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-491,CGMDATAT-425,CGMDATAT-420)'>Closed_Issues</a></td>
+    </tr>
+    <tr>
+      <td>All Deliverables</td>
+      <td>All Sub Groups</td>
+      <td>CGMDATAT-437, CGMDATAT-453</td>
+      <td>CGMDATAT-425, CGMDATAT-481, CGMDATAT-492, CGMDATAT-556, CGMDATAT-420, CGMDATAT-491</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-437,CGMDATAT-453)'>Open_Issues</a> <a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-425,CGMDATAT-481,CGMDATAT-492,CGMDATAT-556,CGMDATAT-420,CGMDATAT-491)'>Closed_Issues</a></td>
+    </tr>
+  </tbody>
+</table><h2><p>Story Ticket(S) Raised Between 2026/05/01 And 2026/05/31</p></h2><p><i> &emsp;
+        This section lists all stories related to regression testing in automation framework.
+        </i></p><h4><p>STORIES BY STATUS</p></h4>
+    <div style="width: 100%; overflow-x: auto;">
+        <table>
+            <table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Story Status</th>
+      <th>Story Count</th>
+      <th>Story List</th>
+      <th>JIRA Links</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>to do</td>
+      <td>5</td>
+      <td>CGMDATAT-434, CGMDATAT-435, CGMDATAT-480, CGMDATAT-528, CGMDATAT-529</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-434,CGMDATAT-435,CGMDATAT-480,CGMDATAT-528,CGMDATAT-529)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>done</td>
+      <td>5</td>
+      <td>CGMDATAT-448, CGMDATAT-500, CGMDATAT-510, CGMDATAT-518, CGMDATAT-555</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-448,CGMDATAT-500,CGMDATAT-510,CGMDATAT-518,CGMDATAT-555)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>in progress</td>
+      <td>1</td>
+      <td>CGMDATAT-564</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-564)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>All Stories</td>
+      <td>11</td>
+      <td>CGMDATAT-448, CGMDATAT-518, CGMDATAT-435, CGMDATAT-529, CGMDATAT-510, CGMDATAT-480, CGMDATAT-564, CGMDATAT-434, CGMDATAT-528, CGMDATAT-500, CGMDATAT-555</td>
+      <td><a href='https://macquarie.atlassian.net/issues/?jql=key in (CGMDATAT-448,CGMDATAT-518,CGMDATAT-435,CGMDATAT-529,CGMDATAT-510,CGMDATAT-480,CGMDATAT-564,CGMDATAT-434,CGMDATAT-528,CGMDATAT-500,CGMDATAT-555)'>Open in JIRA</a></td>
+    </tr>
+  </tbody>
+</table>
+        </table>
+    </div>
+    <h2><p> </p></h2><h2><p> </p></h2><p><hr></p><p><hr></p><h2><p> </p></h2><h2><p> </p></h2><h2><p>Test Case Coverage As On 2026-06-08 020403</p></h2><p><i> &emsp;
+        This section provides an overview of the regression test cases at the time of the report generation.
+        </i></p>
+    <div style="width: 100%; overflow-x: auto;">
+        <table>
+            <table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Deliverables</th>
+      <th>TC Count</th>
+      <th>Daily Monitored TC Count</th>
+      <th>TCs Not Monitored</th>
+      <th>JIRA Links</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>165</td>
+      <td>163</td>
+      <td>CGMDE-32925, CGMDE-27372</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-32925,CGMDE-27372)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>180</td>
+      <td>175</td>
+      <td>CGMDE-76124, CGMDE-67133, CGMDE-66748, CGMDE-42977, CGMDE-17199</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-76124,CGMDE-67133,CGMDE-66748,CGMDE-42977,CGMDE-17199)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>OVERALL</td>
+      <td>345</td>
+      <td>338</td>
+      <td>CGMDE-32925, CGMDE-27372, CGMDE-76124, CGMDE-67133, CGMDE-66748, CGMDE-42977, CGMDE-17199</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-32925,CGMDE-27372,CGMDE-76124,CGMDE-67133,CGMDE-66748,CGMDE-42977,CGMDE-17199)'>Open in JIRA</a></td>
+    </tr>
+  </tbody>
+</table>
+        </table>
+    </div>
+    <h3><p><i>Breakdown View</i></p></h3>
+    <div style="width: 100%; overflow-x: auto;">
+        <table>
+            <table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Deliverables</th>
+      <th>Sub Group Name</th>
+      <th>TC Count</th>
+      <th>Daily Monitored TC Count</th>
+      <th>TCs Not Monitored</th>
+      <th>JIRA Links</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-Complex-DF3</td>
+      <td>10</td>
+      <td>10</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-V3</td>
+      <td>11</td>
+      <td>11</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Snapshot-DF3</td>
+      <td>13</td>
+      <td>12</td>
+      <td>CGMDE-32925</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-32925)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-DF-Group2</td>
+      <td>17</td>
+      <td>17</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-DF-Group1</td>
+      <td>17</td>
+      <td>17</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Snapshot-DF4</td>
+      <td>21</td>
+      <td>20</td>
+      <td>CGMDE-27372</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-27372)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Events-NBM</td>
+      <td>20</td>
+      <td>20</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-DF-Group2</td>
+      <td>28</td>
+      <td>28</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Data-Foundation</td>
+      <td>Batch-DF-Group1</td>
+      <td>28</td>
+      <td>28</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-HP</td>
+      <td>5</td>
+      <td>5</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-Dupes</td>
+      <td>14</td>
+      <td>14</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-NBM-IGD</td>
+      <td>26</td>
+      <td>26</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-IGD</td>
+      <td>27</td>
+      <td>27</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-OB</td>
+      <td>29</td>
+      <td>24</td>
+      <td>CGMDE-76124,CGMDE-67133,CGMDE-66748,CGMDE-42977,CGMDE-17199</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-76124,CGMDE-67133,CGMDE-66748,CGMDE-42977,CGMDE-17199)'>Open in JIRA</a></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Batch-Complex-IGD</td>
+      <td>48</td>
+      <td>48</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>On-Boarding</td>
+      <td>Events-Simple-IGD</td>
+      <td>31</td>
+      <td>31</td>
+      <td>None</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>OVERALL</td>
+      <td></td>
+      <td>345</td>
+      <td>338</td>
+      <td>CGMDE-32925, CGMDE-27372, CGMDE-76124,CGMDE-67133,CGMDE-66748,CGMDE-42977,CGMDE-17199</td>
+      <td><a href='https://jira.internal.macquarie.com/issues/?jql=key in (CGMDE-32925,CGMDE-27372,CGMDE-76124,CGMDE-67133,CGMDE-66748,CGMDE-42977,CGMDE-17199)'>Open in JIRA</a></td>
+    </tr>
+  </tbody>
+</table>
+        </table>
+    </div>
+    </body></html>

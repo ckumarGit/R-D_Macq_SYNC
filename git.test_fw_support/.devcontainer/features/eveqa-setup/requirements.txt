@@ -1,0 +1,82 @@
+lxml>=5.2.2
+numpy==1.26.4
+psycopg2-binary>=2.9.10
+pandas==2.1.4
+avro==1.12.0
+greenlet>=3.0.3
+click==8.1.7
+SQLAlchemy>=1.4.54
+jsonpath-ng==1.6.0
+parquet-tools==0.2.14
+boto3>=1.43
+requests>=2.33.0
+websockets>=14
+pyarrow>=14.0.2
+polars
+playwright
+xlrd==2.0.1
+openpyxl==3.1.2
+#clevercsv==0.8.1
+smart-open==7.0.1
+cryptography>=49.0.0
+s3fs==2026.4.0
+robotframework==7.1.1
+robotframework-requests==0.9.7
+robotframework-databaselibrary==2.0.4
+pydantic>=2.9.2
+duckdb==1.5.3
+duckdb-engine
+datacompy==0.16.3
+faker==36.1.1
+pyyaml==6.0.2
+jinja2>=3.1.5
+https://github.com/aws/aws-cli/archive/refs/tags/2.33.30.tar.gz
+# new added
+robotframework-jsonlibrary==0.5
+robotframework-seleniumlibrary==6.7.1
+#connectorx==0.4.2 this should be installed independently since on mac it requires handle separately.
+jira==3.10.5
+awswrangler==3.11.0
+redshift_connector==2.1.14
+kubernetes
+dbt-core>=1.9.4
+dbt-postgres>=1.9.0
+dbt-redshift>=1.9.3
+# prefect>=3.7.5 required: fastapi>=0.137 crashes earlier prefect versions
+# (AttributeError: 'PrefectRouter' object has no attribute 'routes') the moment
+# any @flow/@task is invoked. Fixed upstream in 3.7.5 (PrefectHQ/prefect#22277).
+prefect>=3.7.5
+prefect-dbt>=0.7.0
+dataiku-api-client
+# not commit into the everest-dockerfiles repo
+debugpy # container debug tool
+pytest
+pytest-html
+pytest-json-report
+pylint
+pytype
+python-dotenv
+flake8
+ruff
+coverage
+fabric
+pip-system-certs
+build
+
+# jupyter lab supports 
+jupyterlab
+jupysql
+ipywidgets
+plotly
+#pyecharts
+sqlglot
+
+robotframework-browser>=18.0.0
+# MCP Server dependencies
+mcp[cli]>=1.0.0
+langgraph>=1.0.8
+watchdog>=3.0.0
+msal>=1.28.0
+# Transitive dep. Artifactory pypi-remote cannot serve posthog>=7.75.9 (uncached, upstream fetch
+# times out), which fails the Feature build. Remove once the mirror serves newer wheels.
+posthog<7.75.9
