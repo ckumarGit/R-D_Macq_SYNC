@@ -1,4 +1,53 @@
 #!/usr/bin/env bash
+#
+# bulkRename - replace a leading prefix in the file names of ONE directory.
+#
+# USAGE
+#   bulkRename <location> <prefix-to-replace> <new-text>
+#   bulkRename                      # any missing argument is asked interactively
+#
+#   <location>           directory whose files are renamed (not recursive)
+#   <prefix-to-replace>  literal text a file name must START with (not a glob,
+#                        not a regex, case-sensitive); must not be empty
+#   <new-text>           text put in place of the prefix; must not contain "/".
+#                        May be empty (= just remove the prefix), but then it
+#                        must be passed explicitly as "" - if the 3rd argument
+#                        is missing you are prompted for it.
+#
+# EXAMPLES
+#   bulkRename ~/Downloads IMG_ Holiday_    IMG_001.jpg -> Holiday_001.jpg
+#   bulkRename . draft- ""                  draft-notes.md -> notes.md
+#
+# WHAT IT DOES
+#   - Looks only at regular files directly inside <location>, hidden files
+#     (dot files) included. Sub-directories and their content are never touched.
+#   - A file is renamed only if its name starts with <prefix-to-replace>.
+#     Only the prefix is replaced; the rest of the name is kept as is.
+#   - It renames immediately: there is NO dry run and NO confirmation prompt.
+#     Check the arguments before you run it.
+#   - A rename is skipped (never overwritten) when the new name already exists
+#     in the directory, or when the new name equals the old one.
+#   - Prints one line per renamed/skipped file, then a summary line:
+#       Finished: N renamed, M skipped, K failed.
+#
+# EXIT CODES
+#   0  no rename failed (skipped files and "nothing matched" still give 0)
+#   1  bad input (location not a directory, empty prefix, "/" in new text,
+#      or end of input while prompting) or at least one rename failed
+#   2  more than three arguments
+#
+# KNOWN LIMITS (red-pen review, existing code left unchanged)
+#   - On a case-insensitive file system (default macOS) a case-only change
+#     such as Foo_ -> foo_ is reported as "Skipped existing destination",
+#     because the new name is seen as already existing (line 60 check).
+#   - Empty location/prefix passed as an argument ("") makes the script prompt
+#     instead of failing, while an empty <new-text> is accepted (see above).
+#   - The usage line is printed only for too many arguments; too few arguments
+#     start the prompts.
+#   - A symlink that points to a file is renamed itself (the target is not
+#     touched); a symlink to a directory is skipped.
+#   - No undo. If a run goes wrong, rename back by hand, or use the backup of
+#     the directory taken before the run.
 
 if (( $# > 3 )); then
     printf 'Usage: bulkRename <location> <prefix-to-replace> <new-text>\n' >&2
