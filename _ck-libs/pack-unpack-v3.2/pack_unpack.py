@@ -1,70 +1,32 @@
 #!/usr/bin/env python3
 """Pack a folder into copy-paste-safe text parts, or pack only the difference between two folders.
 
-Two modes. Each has a PACK step (make text parts) and an UNPACK step (rebuild the folder from them).
+pack-unpack v3.2 (pack format 2; v2, v3, v3.1 and v3.2 read each other's packs).
+Python 3.8+, standard library only (the lzma module is needed). Full guide with examples: README.md.
 
-==========================================================================================
 Mode A - full pack of one folder
-==========================================================================================
+    pack:    python3 pack_unpack.py <folder>                  -> ./<folder>.pack (or .pack-1, .pack-2 ...)
+    unpack:  python3 pack_unpack.py <any one part>            -> ./<folder>/
 
-PACK - turn one folder into text parts
-    Syntax:   python3 pack_unpack.py <folder>
-    Example:  python3 pack_unpack.py /cmd/git-cmd
-    Result:   ./git-cmd.pack            when everything fits in one part
-              ./git-cmd.pack-1, .pack-2 ..   when it does not (every part is under 200,000 bytes)
-
-UNPACK - recreate the folder from the parts
-    Syntax:   python3 pack_unpack.py <any one part>
-    Example:  python3 pack_unpack.py git-cmd.pack-1
-    Result:   ./git-cmd/  (all parts must sit in the same folder as the part you name)
-
-==========================================================================================
 Mode B - delta pack (only what differs between an old folder and a new folder)
-==========================================================================================
+    pack:    python3 pack_unpack.py <old> <new>               -> ./<new>.dpack (or .dpack-1 ...); old first, new second
+             python3 pack_unpack.py <full pack part> <new>       the old side may be a full pack (Mode A)
 
-PACK - compare old and new, keep only the difference
-    Syntax:   python3 pack_unpack.py <old folder> <new folder>
-    Example:  python3 pack_unpack.py /projects/app-old /workspace/app-new
-    Result:   ./app-new.dpack            when everything fits in one part
-              ./app-new.dpack-1, .dpack-2 ..   when it does not
-    Argument order matters: old first, new second.
+             Worked example (used for real, it worked): old side = a fresh git clone, new side = the latest source.
+             The git-ignored .env exists only on the receiving computer, so --exclude .env leaves it out:
+             python /Users/ckuma2/cmd/pack-unpack-v3.2/pack_unpack.py /Users/ckuma2/GitHubDesk/R-D_Macq_SYNC/git.test_fw_support /Users/ckuma2/SourceTree/git.test_fw_support --exclude .env
 
-UNPACK (apply) - turn your old folder into the new one
-    Syntax:   python3 pack_unpack.py <any one part> --base <old folder> [options]
-    Example:  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old
-    Result:   the old folder now holds exactly what the new folder held when the pack was made.
-              If the old folder is not the one the pack was made from, the error names the differing
-              files and nothing is changed.
+    unpack:  python3 pack_unpack.py <any one part> --base <old> [options]     -> <old> becomes the new folder
+             Example on the receiving computer: python pack_unpack.py <name>.dpack-1 --base <folder> --normalize-eol --ignore-empty-dirs
+    (Inside a pack file Mode B is written "MODE: C"; that is only its internal format id.)
 
-    Options (add after --base):
-      --verify-only   only check that the old folder matches the pack; nothing is changed
-          Example:  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old --verify-only
-      --out DIR       build the new folder under DIR and leave the old folder untouched
-          Example:  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old --out /tmp
-      --normalize-eol accept an old folder whose files differ only by line endings, in either direction
-                      (a Windows git checkout has CRLF, the pack may have LF, or the reverse); the new folder
-                      gets exactly the line endings that were packed
-          Example:  python3 pack_unpack.py app-new.dpack-1 --base C:\\work\\app-old --normalize-eol
-      --ignore-empty-dirs accept an old folder whose folders with no file in them differ from the pack
-                      (git does not keep empty folders); the new folder gets the packed folders
-          Example:  python3 pack_unpack.py app-new.dpack-1 --base C:\\work\\app-old --ignore-empty-dirs
-          Both flags together:  ... --base C:\\work\\app-old --normalize-eol --ignore-empty-dirs
-      --yes           do not ask before replacing the old folder
-          Example:  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old --yes
-      --keep-backup   keep the previous folder next to the new one after the replace
-          Example:  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old --keep-backup
+Options
+    unpack:  --verify-only  --out DIR  --yes  --keep-backup  --normalize-eol  --ignore-empty-dirs
+    pack:    --exclude PATTERN (repeatable; names such as "*.log" or .env are left out of the pack)
+             --encoding base64  --output-dir DIR  --dict-mb N  --max-unpacked-mb N
 
-      --Example: python pack_unpack.py _ck-libs.dpack --base C:\...\_ck-libs --normalize-eol --ignore-empty-dirs --verify-only
-==========================================================================================
-Good to know (both modes)
-==========================================================================================
-
-- Output is plain text that survives copy and paste, chat and mail. Pack for fewer parts with
-  --encoding base64 (case-sensitive; the default base32 tolerates case changes).
-      Example:  python3 pack_unpack.py /cmd/git-cmd --encoding base64
-- Nothing is written to the destination unless every check passes.
-- Packs written by the original pack-unpack (format 1) still unpack.
-- Needs only the Python 3.8+ standard library (the lzma module must be available).
+Every run writes a detailed log, pack_unpack_<UTC time>.log, in the current directory.
+Nothing is written to the destination unless every check passes.
 """
 
 # Commands used: none. The script runs no external commands (Python standard library only).
@@ -74,9 +36,11 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import contextlib
 import dataclasses
 import datetime
 import difflib
+import fnmatch
 import hashlib
 import json
 import os
@@ -90,6 +54,7 @@ import struct
 import sys
 import tempfile
 import time
+import traceback
 import unicodedata
 from pathlib import Path
 
@@ -118,6 +83,10 @@ MIN_PYTHON = (3, 8)
 INDEX_HASH_CHARS = 8  # per-file tag in the delta header: names mismatching files and finds line-ending-only ones
 DIAG_LIST_LIMIT = 20
 
+MAX_EXCLUDE_PATTERNS = 256
+MAX_EXCLUDE_PATTERN_CHARS = 256
+_EXCLUDE: tuple = ()  # case-folded --exclude patterns in force for the scans of the current operation
+
 BASE32_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
 BASE64_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
 INVISIBLE_CHARS = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"))
@@ -145,8 +114,12 @@ Examples:
   python3 pack_unpack.py /cmd/git-cmd                          # writes ./git-cmd.pack (or .pack-1, -2, ...)
   python3 pack_unpack.py git-cmd.pack-1                        # recreates ./git-cmd/
   python3 pack_unpack.py /projects/app-old /workspace/app-new  # writes ./app-new.dpack (or .dpack-1, ...)
+  python3 pack_unpack.py app-old.pack-1 /workspace/app-new     # same, the old side is a full pack you already sent
   python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old   # old folder becomes exactly new
-  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old --out /tmp   # build /tmp/app-new, keep old"""
+  python3 pack_unpack.py app-new.dpack-1 --base /projects/app-old --out /tmp   # build /tmp/app-new, keep old
+  python3 pack_unpack.py app-old.pack-1 /workspace/app-new --exclude "*.log" --exclude .env   # leave names out
+
+Every run also writes a detailed log, pack_unpack_<UTC time>.log, in the current directory."""
 
 # Test hook: set to a label to raise SimulatedCrash at that point of the replace sequence.
 CRASH_POINT = None
@@ -190,7 +163,7 @@ class Unmanaged:
     """An entry the tool never packs or removes: caches, VCS data, symlinks, special files, pack parts."""
 
     rel: str
-    kind: str  # cache | vcs | symlink | special | pack-part
+    kind: str  # cache | vcs | symlink | special | pack-part | excluded
 
 
 @dataclasses.dataclass
@@ -237,6 +210,200 @@ def _ascii(text: str) -> str:
 
 def _utc_stamp() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+# ----------------------------------------------------------------------------------------------
+# Run log: a side channel that records what a run did and why. It is never read back and never
+# changes a result, an exit code, a console line or a pack.
+# ----------------------------------------------------------------------------------------------
+
+LOG_DIR = None  # Test hook: when set, the run log is written here instead of the current directory.
+_RUN_LOG = None
+_UNMANAGED_WHY = {
+    "cache": "rebuildable cache or OS junk name; never packed",
+    "vcs": "version-control data; never packed (moved across when a folder is replaced)",
+    "excluded": "name matches an --exclude pattern; never packed, compared or changed",
+    "symlink": "symbolic link; never followed or packed",
+    "special": "not a regular file (device, socket or pipe); never packed",
+    "pack-part": "is a pack part file (has the FORMAT line); never packed",
+}
+
+
+def _log_folder(folders: list) -> tuple:
+    """(folder, note): the current folder, unless it is inside a folder this run scans or replaces."""
+    if LOG_DIR is not None:
+        return Path(LOG_DIR), ""
+    try:
+        here = Path.cwd().resolve()
+    except (OSError, RuntimeError):
+        return Path(tempfile.gettempdir()), "The current folder is not readable; the log is written to the temporary folder."
+    for folder in folders:
+        try:
+            root = Path(folder).resolve()
+        except (OSError, RuntimeError, ValueError):
+            continue  # an unreadable path (for example a symlink loop) is reported by the preflight, not here
+        if here == root or root in here.parents:
+            return Path(tempfile.gettempdir()), (f"The current folder is inside {root}, which this run scans or "
+                                                 f"replaces; the log is written to the temporary folder instead.")
+    return here, ""
+
+
+class _RunLog:
+    """Lines are kept in memory until the log folder is chosen (once the folders of the run are known), then written."""
+
+    def __init__(self) -> None:
+        self.started = time.monotonic()
+        self.buffer: list = []
+        self.handle = None
+        self.path = None
+        self.problem = None
+        self.chosen = False
+
+    def line(self, tag: str, text: str) -> None:
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S.%f")[:-3]
+        for piece in str(text).split("\n"):
+            row = f"{stamp} {tag:<6} {piece}".encode("ascii", "backslashreplace").decode("ascii")
+            if not self.chosen:
+                self.buffer.append(row)
+            else:
+                self._write(row)
+
+    def _write(self, row: str) -> None:
+        if self.handle is None:
+            return
+        try:
+            self.handle.write(row + "\n")
+            self.handle.flush()
+        except OSError as err:
+            self.problem = err.strerror or str(err)
+            self.handle = None
+
+    def attach(self, folders: list) -> None:
+        """Choose the log folder, create the file (never overwriting) and write what was collected so far."""
+        if self.chosen:
+            return
+        self.chosen = True
+        directory, note = _log_folder(folders)
+        stamp = _utc_stamp()
+        try:
+            for number in range(1, 1000):
+                name = f"pack_unpack_{stamp}.log" if number == 1 else f"pack_unpack_{stamp}-{number}.log"
+                try:
+                    self.handle = open(directory / name, "x", encoding="ascii", errors="backslashreplace")
+                except FileExistsError:
+                    continue
+                self.path = directory / name
+                break
+            else:
+                raise OSError(0, "too many logs with the same time stamp")
+        except OSError as err:
+            self.problem = err.strerror or str(err)
+            _note(f"Note: the run log could not be written ({self.problem}); the run continues without it.")
+            self.buffer = []
+            return
+        if note:
+            self.buffer.insert(0, f"{self.buffer[0][:13] if self.buffer else ''}note   {note}")
+            _note(f"Note: {note}")
+        for row in self.buffer:
+            self._write(row)
+        self.buffer = []
+
+    def close(self, code) -> None:
+        self.attach([])
+        verdict = "PASS" if code == 0 else f"FAIL (exit code {code})"
+        self.line("result", f"{verdict} after {time.monotonic() - self.started:.1f} s")
+        if self.handle is not None:
+            try:
+                self.handle.close()
+            except OSError:
+                pass
+            self.handle = None
+        if self.path is not None:
+            if self.problem:
+                _note(f"Note: writing the run log failed part way ({self.problem}); it may be incomplete.")
+            _note(f"Log: {self.path}")
+
+
+def _note(text: str) -> None:
+    """A log-related note on stderr; skipped when stderr is closed (print would fall back to stdout)."""
+    if sys.stderr is not None:
+        print(text, file=sys.stderr)
+
+
+def _trace(text: str) -> None:
+    """Add a detail line to the run log (does nothing when no run log is active)."""
+    if _RUN_LOG is not None:
+        _RUN_LOG.line("detail", text)
+
+
+def _trace_records(label: str, records: list) -> None:
+    if _RUN_LOG is not None:
+        _trace(f"{label}: {len(records)} managed file(s)")
+        for rel, mode, size, sha in records:
+            _trace(f"  file {rel!r} size={size} mode={mode:o} sha256={sha}")
+
+
+def _log_attach(folders: list) -> None:
+    if _RUN_LOG is not None:
+        _RUN_LOG.attach(folders)
+
+
+def _size_of(path: Path) -> str:
+    try:
+        return str(path.stat().st_size)
+    except OSError:
+        return "unknown"
+
+
+def _out(text: str = "", err: bool = False) -> None:
+    """print() to stdout (or stderr when ``err``) and copy the same text into the run log."""
+    print(text, file=sys.stderr if err else sys.stdout)
+    if _RUN_LOG is not None:
+        _RUN_LOG.line("err" if err else "out", text)
+
+
+def _clean_patterns(patterns) -> list:
+    """Validate --exclude patterns (a list of str); returns them without duplicates, in the given order."""
+    if not isinstance(patterns, (list, tuple)):
+        raise PackError("The exclude patterns are malformed.")
+    if len(patterns) > MAX_EXCLUDE_PATTERNS:
+        raise PackError(f"Too many --exclude patterns ({len(patterns)}); the limit is {MAX_EXCLUDE_PATTERNS}.")
+    cleaned: list = []
+    for pattern in patterns:
+        if not isinstance(pattern, str) or not pattern.strip() or pattern != pattern.strip():
+            raise PackError(f"Bad --exclude pattern {pattern!r}: it must be text without leading or trailing spaces.")
+        if len(pattern) > MAX_EXCLUDE_PATTERN_CHARS:
+            raise PackError(f"Bad --exclude pattern {pattern[:40]!r}...: longer than {MAX_EXCLUDE_PATTERN_CHARS} characters.")
+        if "\\" in pattern or "\x00" in pattern or pattern.startswith("/") or pattern.endswith("/"):
+            raise PackError(f"Bad --exclude pattern {pattern!r}: use '/' inside the pattern, never at its start or "
+                            f"end, and no backslash.")
+        if pattern not in cleaned:
+            cleaned.append(pattern)
+    return cleaned
+
+
+def _fold_patterns(patterns) -> tuple:
+    """Validated patterns as the matcher holds them: NFC and case-folded (names are NFC-folded the same way)."""
+    return tuple(unicodedata.normalize("NFC", p).casefold() for p in _clean_patterns(list(patterns or ())))
+
+
+@contextlib.contextmanager
+def _excluding(patterns):
+    """Make ``patterns`` the exclude set for scan_tree inside the block; the previous set is restored after."""
+    global _EXCLUDE
+    previous = _EXCLUDE
+    _EXCLUDE = _fold_patterns(patterns)
+    try:
+        yield
+    finally:
+        _EXCLUDE = previous
+
+
+def _matches_exclude(name: str, rel: str) -> bool:
+    if not _EXCLUDE:
+        return False
+    name_folded = unicodedata.normalize("NFC", name).casefold()
+    return any(fnmatch.fnmatchcase(rel.casefold() if "/" in pattern else name_folded, pattern) for pattern in _EXCLUDE)
 
 
 def _is_excluded_dir(name: str) -> bool:
@@ -365,6 +532,8 @@ def scan_tree(root: Path) -> TreeScan:
             elif _is_excluded_dir(name):
                 kind = "vcs" if name.casefold() in VCS_DIR_NAMES else "cache"
                 unmanaged.append(Unmanaged(rel, kind))
+            elif _matches_exclude(name, rel):
+                unmanaged.append(Unmanaged(rel, "excluded"))
             else:
                 kept.append(name)
                 dirs.append(rel)
@@ -382,6 +551,8 @@ def scan_tree(root: Path) -> TreeScan:
                 unmanaged.append(Unmanaged(rel, "special"))
             elif _is_excluded_file(name):
                 unmanaged.append(Unmanaged(rel, "vcs" if name.casefold() == ".git" else "cache"))
+            elif _matches_exclude(name, rel):
+                unmanaged.append(Unmanaged(rel, "excluded"))
             elif _is_pack_part_file(full):
                 unmanaged.append(Unmanaged(rel, "pack-part"))
             else:
@@ -389,6 +560,15 @@ def scan_tree(root: Path) -> TreeScan:
     all_paths = dirs + [item.rel for item in files]
     if len(set(all_paths)) != len(all_paths):
         raise PackError("Two names become identical after Unicode normalisation; rename one of them.")
+    if _RUN_LOG is not None:
+        if _EXCLUDE:
+            _trace(f"exclude patterns in force (case-folded): {list(_EXCLUDE)!r}")
+        _trace(f"scan of {root}: {len(files)} managed file(s), {len(dirs)} managed folder(s), "
+               f"{len(unmanaged)} not managed")
+        for rel in dirs:
+            _trace(f"  folder {rel!r}")
+        for item in unmanaged:
+            _trace(f"  not managed {item.rel!r} ({item.kind}): {_UNMANAGED_WHY.get(item.kind, item.kind)}")
     return TreeScan(dirs, files, unmanaged)
 
 
@@ -412,7 +592,13 @@ def _hash_file(path: Path, expected_size: int) -> str:
 
 def hash_scan(scan: TreeScan) -> list:
     """Return sorted (rel, mode, size, sha256) records for every managed file of a scan."""
-    records = [(item.rel, item.mode, item.size, _hash_file(item.full, item.size)) for item in scan.files]
+    records: list = []
+    try:
+        for item in scan.files:
+            records.append((item.rel, item.mode, item.size, _hash_file(item.full, item.size)))
+    except PackError:
+        _trace(f"stopped while hashing: {len(records)} of {len(scan.files)} file(s) were hashed before the failure")
+        raise
     records.sort(key=lambda rec: rec[0])
     return records
 
@@ -570,6 +756,7 @@ def _write_parts(kind: str, folder: str, text: str, encoding: str, out_dir: Path
             with open(path, "x", encoding="ascii", newline="\n") as handle:
                 handle.write(part_text)
             written.append(path)
+            _trace(f"  wrote part {path} ({_size_of(path)} bytes)")
     except OSError as err:
         for path in written:
             path.unlink()
@@ -656,7 +843,7 @@ def _stream_text(header_bytes: bytes, blob_sources: list, dict_bytes: int, encod
 # Mode A: full pack
 # ----------------------------------------------------------------------------------------------
 
-def pack_folder(source: Path, out_dir: Path, encoding: str = "base32", dict_mb=None) -> PackResult:
+def pack_folder(source: Path, out_dir: Path, encoding: str = "base32", dict_mb=None, exclude=()) -> PackResult:
     """Pack one folder into the fewest parts (each under 200,000 bytes) as a solid LZMA stream.
 
     Args:
@@ -664,6 +851,7 @@ def pack_folder(source: Path, out_dir: Path, encoding: str = "base32", dict_mb=N
         out_dir: Directory the part files are written to (must not be inside ``source``).
         encoding: ``base32`` (case-tolerant, default) or ``base64`` (about 20 percent fewer parts, case-sensitive).
         dict_mb: LZMA dictionary size cap in MiB (default 256, maximum 512); unpacking needs about that much RAM.
+        exclude: names or paths (patterns, see the module text) that are left out of the pack.
 
     Returns:
         PackResult with the written parts and statistics.
@@ -681,7 +869,8 @@ def pack_folder(source: Path, out_dir: Path, encoding: str = "base32", dict_mb=N
     if existing:
         raise PackError("Pack file(s) for this folder already exist here: " + ", ".join(p.name for p in existing))
 
-    scan = scan_tree(source)
+    with _excluding(exclude):
+        scan = scan_tree(source)
     warnings = []
     for rel in [item.rel for item in scan.files] + scan.dirs:
         problem = _windows_name_problem(rel)
@@ -690,13 +879,30 @@ def pack_folder(source: Path, out_dir: Path, encoding: str = "base32", dict_mb=N
     for collision in _case_collisions(scan.dirs + [item.rel for item in scan.files]):
         warnings.append(f"names differ only in case ({collision}); cannot be unpacked on Windows or macOS")
 
-    sha_by_rel = {item.rel: _hash_file(item.full, item.size) for item in scan.files}
+    sha_by_rel: dict = {}
+    try:
+        for item in scan.files:
+            sha_by_rel[item.rel] = _hash_file(item.full, item.size)
+    except PackError:
+        _trace(f"stopped while hashing: {len(sha_by_rel)} of {len(scan.files)} file(s) were hashed before the failure")
+        raise
     first_by_sha: dict = {}
     for item in sorted(scan.files, key=lambda it: _blob_sort_key(it.rel)):
         first_by_sha.setdefault(sha_by_rel[item.rel], item)
     ordered = list(first_by_sha.items())  # (sha, ScanFile) in solid-stream order
     blob_index = {sha: idx for idx, (sha, _) in enumerate(ordered)}
     unique_bytes = sum(item.size for _, item in ordered)
+    if _RUN_LOG is not None:
+        _trace(f"pack of {source}: folder name {folder!r}, encoding {encoding}, output folder {out_dir}")
+        for text in warnings:
+            _trace(f"  name warning: {text}")
+        for item in sorted(scan.files, key=lambda it: it.rel):
+            sha = sha_by_rel[item.rel]
+            first = first_by_sha[sha]
+            note = "" if first is item else f"; same content as {first.rel!r}, stored once"
+            _trace(f"  packed file {item.rel!r} size={item.size} mode={item.mode:o} sha256={sha}{note}")
+        _trace(f"  {len(ordered)} unique content block(s), {unique_bytes} unique bytes, "
+               f"{len(scan.files) - len(ordered)} duplicate file(s)")
 
     manifest = {
         "format": FORMAT_VERSION,
@@ -713,6 +919,7 @@ def pack_folder(source: Path, out_dir: Path, encoding: str = "base32", dict_mb=N
     sources = [("file", item.full, sha) for sha, item in ordered]
     dict_bytes = _dict_size(unique_bytes, dict_mb)
     text = _stream_text(header_bytes, sources, dict_bytes, encoding)
+    _trace(f"  dictionary {dict_bytes >> 20} MiB, encoded text {len(text)} characters")
     parts = _write_parts("A", folder, text, encoding, out_dir)
 
     total_bytes = sum(item.size for item in scan.files)
@@ -823,10 +1030,11 @@ def apply_delta(old: bytes, delta: bytes) -> bytes:
 
 
 # ----------------------------------------------------------------------------------------------
-# Mode C: delta pack
+# Mode B: delta pack (its format id inside a pack file is "C", see MODE: in the part header)
 # ----------------------------------------------------------------------------------------------
 
-def pack_delta(old_dir: Path, new_dir: Path, out_dir: Path, encoding: str = "base32", dict_mb=None) -> PackResult:
+def pack_delta(old_dir: Path, new_dir: Path, out_dir: Path, encoding: str = "base32", dict_mb=None,
+               exclude=()) -> PackResult:
     """Pack only the difference between ``old_dir`` and ``new_dir`` (applied later with ``--base old_dir``).
 
     Operations: keep (nothing stored), delete, add or modify (whole content or a line delta against the old
@@ -846,8 +1054,13 @@ def pack_delta(old_dir: Path, new_dir: Path, out_dir: Path, encoding: str = "bas
     if existing:
         raise PackError("Delta pack file(s) already exist here: " + ", ".join(p.name for p in existing))
 
-    old_scan, new_scan = scan_tree(old_dir), scan_tree(new_dir)
+    _trace(f"delta pack (Mode B; format id C): old folder {old_dir}, new folder {new_dir}, output folder {out_dir}")
+    patterns = _clean_patterns(list(exclude or ()))
+    with _excluding(patterns):
+        old_scan, new_scan = scan_tree(old_dir), scan_tree(new_dir)
     old_recs, new_recs = hash_scan(old_scan), hash_scan(new_scan)
+    _trace_records("old folder", old_recs)
+    _trace_records("new folder", new_recs)
     old_by_path = {rec[0]: rec for rec in old_recs}
     new_by_path = {rec[0]: rec for rec in new_recs}
     old_by_sha: dict = {}
@@ -871,19 +1084,24 @@ def pack_delta(old_dir: Path, new_dir: Path, out_dir: Path, encoding: str = "bas
         if rel not in new_by_path:
             ops.append(["d", rel])
             counts["delete"] += 1
+            _trace(f"  delete {rel!r}: in the old folder, not in the new folder")
     for rel in sorted(new_by_path):
         _, mode, size, sha = new_by_path[rel]
         old = old_by_path.get(rel)
         if old is not None and old[3] == sha:
             if old[1] == mode:
                 counts["keep"] += 1
+                _trace(f"  keep {rel!r}: same content and mode in both folders; nothing stored")
             else:
                 ops.append(["c", rel, mode])
                 counts["chmod"] += 1
+                _trace(f"  chmod {rel!r}: same content, mode {old[1]:o} -> {mode:o}")
             continue
         if sha in old_by_sha:
             ops.append(["x", rel, mode, size, sha, sha[:32]])
             counts["copy"] += 1
+            _trace(f"  copy {rel!r}: its content already exists in the old folder as {old_by_sha[sha]!r}; "
+                   f"nothing stored")
             continue
         if old is not None:
             counts["modify"] += 1
@@ -896,9 +1114,17 @@ def pack_delta(old_dir: Path, new_dir: Path, out_dir: Path, encoding: str = "bas
                 counts["delta"] += 1
                 ops.append(["p", rel, mode, size, sha, rel, len(blobs)])
                 blobs.append((_blob_sort_key(rel), "bytes", delta, None, len(delta)))
+                _trace(f"  modify {rel!r}: stored as a line delta of {len(delta)} bytes (new size {size})")
                 continue
+            if size > DELTA_MAX_FILE_BYTES or old[2] > DELTA_MAX_FILE_BYTES:
+                why = f"a file is larger than {DELTA_MAX_FILE_BYTES >> 20} MiB (old {old[2]}, new {size} bytes)"
+            else:
+                why = (f"the file looks binary, has more than {DELTA_MAX_LINES} lines, or the line delta is not "
+                       f"smaller than the file (the tool does not record which)")
+            _trace(f"  modify {rel!r}: stored whole ({size} bytes); no line delta because {why}")
         else:
             counts["add"] += 1
+            _trace(f"  add {rel!r}: not in the old folder; stored whole ({size} bytes)")
         ops.append(["w", rel, mode, size, sha, whole_blob(rel, sha, size)])
 
     # Reorder blobs by sort key (similar content together) and remap op indexes.
@@ -934,11 +1160,20 @@ def pack_delta(old_dir: Path, new_dir: Path, out_dir: Path, encoding: str = "bas
         "ops": ops,
         "blobs": [blob[4] for blob in sorted_blobs],
     }
+    if patterns:
+        header["exclude"] = patterns
     header_bytes = json.dumps(header, ensure_ascii=True, separators=(",", ":")).encode("ascii")
     sources = [(blob[1], blob[2], blob[3]) for blob in sorted_blobs]
     unique_bytes = sum(blob[4] for blob in sorted_blobs)
     dict_bytes = _dict_size(unique_bytes + len(header_bytes), dict_mb)
     text = _stream_text(header_bytes, sources, dict_bytes, encoding)
+    _trace(f"  old fingerprint {header['old_root']} ({len(old_recs)} file(s)); new fingerprint "
+           f"{header['new_root']} ({len(new_recs)} file(s)); counts {counts}")
+    for rel in header["mk"]:
+        _trace(f"  add empty-folder entry {rel!r}")
+    for rel in header["rm"]:
+        _trace(f"  remove folder entry {rel!r}")
+    _trace(f"  dictionary {dict_bytes >> 20} MiB, encoded text {len(text)} characters")
     parts = _write_parts("C", new_name, text, encoding, out_dir)
     stats = dict(counts)
     stats.update({
@@ -951,6 +1186,34 @@ def pack_delta(old_dir: Path, new_dir: Path, out_dir: Path, encoding: str = "bas
         + [f"new/{u.rel} ({u.kind})" for u in new_scan.unmanaged],
         skipped=[], warnings=_pack_name_warnings(old_scan, new_scan), stats=stats,
     )
+
+
+def pack_delta_from_pack(old_pack: Path, new_dir: Path, out_dir: Path, encoding: str = "base32", dict_mb=None,
+                         max_unpacked_mb: int = DEFAULT_MAX_UNPACKED_MB, exclude=()) -> PackResult:
+    """Pack the difference between the folder a full pack (Mode A) holds and ``new_dir``.
+
+    The old side is the pack unpacked into a temporary folder that is removed afterwards, so the delta applies to
+    exactly the folder that unpacking the same pack gives, wherever and whenever that was done.
+
+    Raises:
+        PackError: the old side is not a readable full pack, or any pack_delta error.
+    """
+    _check_output_dir(Path(out_dir), [Path(new_dir)])
+    existing = _existing_outputs(Path(out_dir), Path(new_dir).resolve().name, "dpack")
+    if existing:
+        raise PackError("Delta pack file(s) already exist here: " + ", ".join(p.name for p in existing))
+    temp = Path(tempfile.mkdtemp(prefix="pack_unpack_baseline-"))
+    try:
+        _trace(f"old side is the full pack {old_pack}; unpacking it into the temporary folder {temp}")
+        unpacked = unpack(Path(old_pack), temp, max_unpacked_mb)
+        _trace(f"old side ready: {unpacked.target} ({unpacked.file_count} file(s), {unpacked.dir_count} folder(s))")
+        return pack_delta(unpacked.target, Path(new_dir), Path(out_dir), encoding, dict_mb, exclude)
+    finally:
+        problems = _rmtree_force(temp)
+        _trace("temporary baseline folder removed" + (f" with problems: {problems}" if problems else ""))
+        if problems or temp.exists():
+            _note(f"Note: the temporary folder {temp} could not be removed completely; it holds a copy of the old "
+                  f"files, remove it by hand.")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1026,6 +1289,9 @@ def _parse_part(path: Path) -> dict:
 
 def _collect_parts(given: Path) -> list:
     first = _parse_part(given)
+    _trace(f"pack part {given}: pack id {first['pack_id']}, part {first['part']} of {first['total']}, "
+           f"{'Mode B (format id C)' if first['mode'] == 'C' else 'Mode A'}, format {first['version']}; "
+           f"its own checksum is correct")
     parts = {first["part"]: first}
     problems: list = []
     name_match = PACK_NAME_RE.match(given.name)
@@ -1040,17 +1306,22 @@ def _collect_parts(given: Path) -> list:
                 part = _parse_part(sibling)
             except PackError as err:
                 problems.append(str(err))
+                _trace(f"  sibling {sibling.name}: not usable: {err}")
                 continue
             if part["pack_id"] != first["pack_id"]:
+                _trace(f"  sibling {sibling.name}: ignored, it belongs to another pack (id {part['pack_id']})")
                 continue
             if part["total"] != first["total"] or part["total_sha"] != first["total_sha"]:
                 problems.append(f"{sibling.name} has the same pack id but a different header; copy it again.")
+                _trace(f"  sibling {sibling.name}: same pack id but a different header")
                 continue
             existing = parts.get(part["part"])
             if existing and existing["data"] != part["data"]:
                 problems.append(f"{existing['path'].name} and {sibling.name} both claim part {part['part']}.")
+                _trace(f"  sibling {sibling.name}: claims part {part['part']} that another file already holds")
                 continue
             parts.setdefault(part["part"], part)
+            _trace(f"  sibling {sibling.name}: accepted as part {part['part']} of {part['total']}")
     total = first["total"]
     missing = [number for number in range(1, total + 1) if number not in parts]
     if missing or problems:
@@ -1062,6 +1333,7 @@ def _collect_parts(given: Path) -> list:
             message.append(f"Missing part(s) {missing} of {total}. Expected next to {given.name}: {expected}")
         message.extend(problems)
         raise PackError("\n".join(message))
+    _trace(f"all {total} part(s) found and consistent")
     return [parts[number] for number in range(1, total + 1)]
 
 
@@ -1173,10 +1445,12 @@ def _unpack_v1(parts: list, out_dir: Path) -> UnpackResult:
     target = out_dir / folder
     if target.exists() or target.is_symlink():
         raise PackError(f"{target} already exists. Move or delete it first.")
+    _trace(f"unpack of a format 1 pack: folder {folder!r}, {len(files)} file(s), {len(dirs)} folder(s), target {target}")
     temp_dir = Path(tempfile.mkdtemp(prefix=f".{folder}.unpacking-", dir=out_dir))
     try:
         for rel_path in dirs:
             temp_dir.joinpath(*rel_path.split("/")).mkdir(parents=True, exist_ok=True)
+            _trace(f"  folder {rel_path!r}")
         offset = 0
         for entry in files:
             data = body[offset:offset + entry["size"]]
@@ -1189,6 +1463,8 @@ def _unpack_v1(parts: list, out_dir: Path) -> UnpackResult:
                 handle.write(data)
             if os.name != "nt":
                 os.chmod(destination, entry["mode"] & 0o777)
+            _trace(f"  wrote {entry['path']!r} size={entry['size']} mode={entry['mode'] & 0o777:o}; "
+                   f"sha256 {entry['sha256']} verified")
         os.chmod(temp_dir, _default_dir_mode())
         os.rename(temp_dir, target)
     except OSError as err:
@@ -1245,10 +1521,13 @@ def _unpack_mode_a(parts: list, out_dir: Path, max_unpacked_mb: int) -> UnpackRe
     warnings = []
     if os.name == "nt":
         warnings.append("File permissions (such as executable) are not applied on Windows.")
+    _trace(f"unpack of {folder!r}: {len(files)} file(s) in {len(blobs)} content block(s), {len(dirs)} folder(s); "
+           f"needs about {needed} bytes, {free} bytes free in {out_dir}; target {target}")
     temp_dir = Path(tempfile.mkdtemp(prefix=f".{folder}.unpacking-", dir=out_dir))
     try:
         for rel_path in dirs:
             temp_dir.joinpath(*rel_path.split("/")).mkdir(parents=True, exist_ok=True)
+            _trace(f"  folder {rel_path!r}")
         for index, size in enumerate(blobs):
             entries = paths_by_blob.get(index, [])
             if not entries:
@@ -1269,7 +1548,11 @@ def _unpack_mode_a(parts: list, out_dir: Path, max_unpacked_mb: int) -> UnpackRe
                 for entry in entries:
                     os.chmod(temp_dir.joinpath(*entry[0].split("/")),
                              _file_mode(manifest.get("modes", True), entry[1]))
+            for position, entry in enumerate(entries):
+                _trace(f"  wrote {entry[0]!r} size={size} mode={entry[1] & 0o777:o}"
+                       + ("" if position == 0 else f" (same content as {entries[0][0]!r})"))
         stream.finish()
+        _trace("  stream integrity checks passed (part checksums, total checksum, compressed stream)")
         os.chmod(temp_dir, _default_dir_mode())
         os.rename(temp_dir, target)
     except OSError as err:
@@ -1297,7 +1580,7 @@ def unpack(pack_path: Path, out_dir: Path, max_unpacked_mb: int = DEFAULT_MAX_UN
 
 
 # ----------------------------------------------------------------------------------------------
-# Mode C: apply (verify old, build new in a temp folder, swap)
+# Mode B: apply (verify old, build new in a temp folder, swap; format id "C")
 # ----------------------------------------------------------------------------------------------
 
 def _validate_ops(header: dict) -> None:
@@ -1350,6 +1633,16 @@ def _read_delta_pack(pack_path: Path, max_unpacked_mb: int) -> tuple:
         raise PackError(f"Pack has an unsafe folder name: {new_name!r}")
     paths = list(header["mk"]) + list(header["rm"]) + [op[1] for op in header["ops"]]
     _check_header_paths(paths, "pack")
+    if _RUN_LOG is not None:
+        names = {"d": "delete", "c": "chmod", "w": "write whole", "x": "copy old content", "p": "patch"}
+        counts: dict = {}
+        for op in header["ops"]:
+            counts[names[op[0]]] = counts.get(names[op[0]], 0) + 1
+        _trace(f"delta pack {pack_path}: pack id {parts[0]['pack_id']}, made from folder {header['old_name']!r} "
+               f"to folder {header['new_name']!r} on {header.get('created')}; the old folder had "
+               f"{header['old_files']} file(s), the new one has {header['new_files']} file(s) and "
+               f"{header['new_bytes']} bytes; operations {counts}; {len(header['mk'])} folder(s) to add, "
+               f"{len(header['rm'])} to remove; file modes recorded: {header.get('modes', True)}")
     return parts[0]["pack_id"], header, data
 
 
@@ -1368,7 +1661,10 @@ def _tree_matches(dirs: list, records: list, header: dict, side: str) -> bool:
     """True when the scanned tree has the fingerprint stored for ``side`` ('old' or 'new')."""
     key, with_mode = _hash_key(header, side + "_root")
     actual = root_hash(dirs, records) if with_mode else root_hash(dirs, records, False)
-    return actual == header[key] and len(records) == header[side + "_files"]
+    matches = actual == header[key] and len(records) == header[side + "_files"]
+    _trace(f"fingerprint of the {side} tree: expected {header[key]} with {header.get(side + '_files')} file(s); "
+           f"found {actual} with {len(records)} file(s): {'MATCH' if matches else 'DIFFERENT'}")
+    return matches
 
 
 def _eol_flavour(data: bytes, tag: str):
@@ -1480,7 +1776,10 @@ def _verify_old(base: Path, header: dict, normalize_eol: bool = False, ignore_em
     """
     scan = scan_tree(base)
     records = hash_scan(scan)
+    _trace_records(f"folder {base} as found", records)
+    _trace(f"old folder check options: --normalize-eol {normalize_eol}, --ignore-empty-dirs {ignore_empty_dirs}")
     if _tree_matches(scan.dirs, records, header, "old"):
+        _trace("old folder check PASSED: the folder is exactly the old folder the pack was made from")
         return scan, records, {}, []
     if normalize_eol or ignore_empty_dirs:
         fixed, flavours = _eol_normalised_records(scan, records, header) if normalize_eol else (records, {})
@@ -1499,6 +1798,11 @@ def _verify_old(base: Path, header: dict, normalize_eol: bool = False, ignore_em
             if flavours:
                 notes.insert(0, f"{len(flavours)} file(s) differ from the pack's old folder only by line endings; "
                                 f"they are read as the pack had them and the new folder gets the packed endings.")
+            _trace("old folder check PASSED after the relaxed rules")
+            for rel, flavour in sorted(flavours.items()):
+                _trace(f"  {rel!r}: line endings differ only; read as {flavour.upper()} like the pack's old folder")
+            for note in notes:
+                _trace(f"  note: {note}")
             return TreeScan(dirs, scan.files, scan.unmanaged), fixed, flavours, notes
     dirs_key, with_mode = _hash_key(header, "old_dirs")
     mine = dir_hashes(scan.dirs, records, with_mode)
@@ -1518,6 +1822,17 @@ def _verify_old(base: Path, header: dict, normalize_eol: bool = False, ignore_em
                       else "; re-make the pack to get one.")
     pack_dirs = set(expected) - {""}
     here_dirs = set(scan.dirs)
+    if _RUN_LOG is not None:
+        _trace(f"old folder check FAILED for {base}: {len(differing)} differing folder(s), {len(files)} differing "
+               f"file(s); the full lists follow (the console shows at most {DIAG_LIST_LIMIT})")
+        for key in differing:
+            _trace(f"  differing folder {(key or '.')!r}")
+        for line in files:
+            _trace(f"  differing file: {line}")
+        for name in sorted(here_dirs - pack_dirs):
+            _trace(f"  folder here but not in the pack's old folder: {name!r}")
+        for name in sorted(pack_dirs - here_dirs):
+            _trace(f"  folder in the pack's old folder but missing here: {name!r}")
     for label, names in (("Folder not in the pack's old folder", sorted(here_dirs - pack_dirs)),
                          ("Folder missing here", sorted(pack_dirs - here_dirs))):
         if names:
@@ -1525,6 +1840,14 @@ def _verify_old(base: Path, header: dict, normalize_eol: bool = False, ignore_em
                 _ascii(repr(name)) for name in names[:DIAG_LIST_LIMIT])
     if not normalize_eol and any("line endings differ only" in line for line in files):
         file_text += "\nHint: add --normalize-eol to accept files that differ only by line endings."
+    if any(line.startswith(("missing in this folder", "extra in this folder", "content differs", "permissions differ"))
+           for line in files):
+        file_text += ("\nHint: this folder is not the one the delta pack was made from (files are missing, extra, or "
+                      "differ in content or permissions). On the computer that makes the delta, use as the old side "
+                      "exactly what this computer holds: pack_unpack.py <the full pack that was unpacked here> <new "
+                      "folder> (not another copy that only looks the same). If deltas were already applied here, the "
+                      "old side must be the state after them. If the extra files are ones git ignores (logs, .env), make the "
+                      "pack with --exclude PATTERN.")
     only_folders = not any(line.startswith(("missing in this folder", "extra in this folder")) for line in files)
     if (not ignore_empty_dirs and only_folders
             and any(line.startswith("Folder ") for line in file_text.split("\n"))):
@@ -1592,8 +1915,12 @@ def _build_new_tree(temp: Path, header: dict, data: list, base: Path, scan: Tree
         copy_old(rec[0], destination)
         if os.name != "nt":
             os.chmod(destination, rec[1] & 0o777)
+        _trace(f"  keep {rec[0]!r}: copied unchanged from the old folder")
     for op in header["ops"]:
         kind, rel = op[0], op[1]
+        _trace(f"  apply {rel!r}: " + {"d": "delete (left out of the new folder)", "c": "change the mode only",
+                                       "w": "write the whole file from the pack", "x": "copy content that the old folder has",
+                                       "p": "patch the old file with the packed line delta"}.get(kind, f"unknown operation {kind!r}"))
         if kind == "d":
             if rel not in by_path:
                 raise PackError(f"Pack deletes {rel}, which the old folder does not have.")
@@ -1755,6 +2082,16 @@ def _unreturned(journal: list, backup: Path, holder: Path) -> bool:
 
 
 def recover(base: Path, same_run: bool = False, log=print) -> bool:
+    """Finish or roll back an interrupted replace (see ``_recover``); uses the exclude patterns its marker holds."""
+    global _EXCLUDE
+    previous = _EXCLUDE
+    try:
+        return _recover(base, same_run, log)
+    finally:
+        _EXCLUDE = previous
+
+
+def _recover(base: Path, same_run: bool = False, log=print) -> bool:
     """Finish or roll back an interrupted replace of ``base`` using only the marker and the filesystem state.
 
     Decides from the observed existence of base, backup and temp (never from the phase alone), and refuses
@@ -1769,6 +2106,8 @@ def recover(base: Path, same_run: bool = False, log=print) -> bool:
     marker = markers[0]
     header, journal = _read_marker(marker)
     pack_id = header["packid"]
+    global _EXCLUDE
+    _EXCLUDE = _fold_patterns(header.get("exclude", []))
     parent, name = base.parent, base.name
     backup = parent / f".{name}.pack-old-{pack_id}"
     temp = parent / f".{name}.pack-new-{pack_id}"
@@ -1778,6 +2117,8 @@ def recover(base: Path, same_run: bool = False, log=print) -> bool:
         raise PackError(f"Both {temp} and {failed} exist; resolve by hand. Nothing was deleted.")
     holder = temp if has_new else (failed if has_failed else None)
     have_base, have_backup = os.path.lexists(base), os.path.lexists(backup)
+    _trace(f"recovery: marker {marker}, phase {header.get('phase')!r}; base present {have_base}, backup present "
+           f"{have_backup}, new/failed tree {holder if holder is not None else 'none'}")
 
     def finish_holder() -> None:
         if holder is None:
@@ -1804,6 +2145,7 @@ def recover(base: Path, same_run: bool = False, log=print) -> bool:
         _fsync_dir(parent)
 
     if not have_backup:  # R1
+        _trace("recovery case R1: no backup; clean up leftovers")
         if not have_base:
             raise PackError(f"{base} does not exist and no backup was found for marker {marker.name}; "
                             f"inspect {parent} by hand. Nothing was changed.")
@@ -1816,6 +2158,7 @@ def recover(base: Path, same_run: bool = False, log=print) -> bool:
         log(f"Recovery: cleaned up leftovers of an earlier run for {base}.")
         return True
     if not have_base and holder is not None:  # R2
+        _trace("recovery case R2: base missing; roll back to the original folder")
         _replay_back(journal, backup, holder)
         os.rename(backup, base)
         finish_holder()
@@ -1824,6 +2167,7 @@ def recover(base: Path, same_run: bool = False, log=print) -> bool:
         log(f"Recovery: rolled back; {base} is the original folder again.")
         return True
     if have_base and holder is None:  # R3
+        _trace("recovery case R3: the swap happened; finish it or roll it back")
         if header.get("phase") == "committed":
             roll_forward()
             log(f"Recovery: finished cleaning up after the completed replace of {base}.")
@@ -1934,12 +2278,13 @@ def _commit_replace(base: Path, temp: Path, pack_id: str, header: dict, scan: Tr
         raise PackError(f"Leftovers of an earlier run exist ({backup.name} / {marker.name}); run recovery first.")
     marker_header = {"packid": pack_id, "phase": "begin", "keep_backup": bool(keep_backup),
                      "new_root": header["new_root"], "new_files": header["new_files"], "base": name}
-    for key in ("new_root_nm", "modes"):
+    for key in ("new_root_nm", "modes", "exclude"):
         if key in header:
             marker_header[key] = header[key]
     journal: list = []
     snapshot = _stat_snapshot(scan, base)
     _write_atomic(marker, _marker_text(marker_header, journal))
+    _trace(f"replace step a: recovery marker written: {marker}")
     saved = _block_signals()
     try:
         _crash("after_marker")
@@ -1949,12 +2294,15 @@ def _commit_replace(base: Path, temp: Path, pack_id: str, header: dict, scan: Tr
             marker.unlink()
             raise PackError(f"Cannot move {base} aside ({err.strerror}); it may be a mount point or busy. "
                             f"Nothing was changed. Use --out DIR to build the new folder elsewhere.") from None
+        _trace(f"replace step b: {base} renamed to {backup}")
         _crash("after_rename_base")
         _check_backup(backup, snapshot, carry, dropped)
+        _trace("replace step c: the old folder did not change since it was verified")
         for number, rel in enumerate(carry, start=1):
             _journal_append(marker, {"rel": rel})
             journal.append({"rel": rel})
             os.rename(backup.joinpath(*rel.split("/")), temp.joinpath(*rel.split("/")))
+            _trace(f"  moved not-managed entry {rel!r} from the old folder into the new folder")
             _crash(f"after_move_{number}")
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             info = os.stat(backup)
@@ -1966,14 +2314,17 @@ def _commit_replace(base: Path, temp: Path, pack_id: str, header: dict, scan: Tr
             os.chmod(temp, stat.S_IMODE(os.stat(backup).st_mode))
         _crash("before_swap")
         _rename_retry(temp, base)
+        _trace(f"replace step d: {temp} renamed to {base}")
         _crash("after_swap")
         _fsync_dir(parent)
         final = scan_tree(base)
         final_records = hash_scan(final)
         if not _tree_matches(final.dirs, final_records, header, "new"):
+            _trace_records("swapped folder (failed its final verification)", final_records)
             raise PackError("The swapped folder failed its final verification.")
         marker_header["phase"] = "committed"
         _write_atomic(marker, _marker_text(marker_header, journal))
+        _trace("replace step e: the swapped folder passed its final verification; marker set to committed")
         _crash("after_committed")
     except SimulatedCrash:
         raise
@@ -1992,17 +2343,29 @@ def _commit_replace(base: Path, temp: Path, pack_id: str, header: dict, scan: Tr
         log(f"The previous folder was kept at {terminal}.")
     else:
         problems = _rmtree_force(backup)
+        _trace(f"replace step f: old backup {backup} deleted" + (f" with problems: {problems}" if problems else ""))
     if problems:
         log("Could not delete part of the old backup (the replace itself succeeded): " + "; ".join(problems[:3]))
     else:
         marker.unlink()
         _fsync_dir(parent)
+        _trace("replace step f: recovery marker removed")
 
 
-def apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool = False, keep_backup: bool = False,
-                     discard_unmanaged: bool = False, verify_only: bool = False,
-                     max_unpacked_mb: int = DEFAULT_MAX_UNPACKED_MB, log=print,
-                     normalize_eol: bool = False, ignore_empty_dirs: bool = False) -> UnpackResult:
+def apply_delta_pack(*args, **kwargs) -> UnpackResult:
+    """Apply a delta pack to a base folder (see ``_apply_delta_pack``); the pack's exclude patterns apply to its scans."""
+    global _EXCLUDE
+    previous = _EXCLUDE
+    try:
+        return _apply_delta_pack(*args, **kwargs)
+    finally:
+        _EXCLUDE = previous
+
+
+def _apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool = False, keep_backup: bool = False,
+                      discard_unmanaged: bool = False, verify_only: bool = False,
+                      max_unpacked_mb: int = DEFAULT_MAX_UNPACKED_MB, log=print,
+                      normalize_eol: bool = False, ignore_empty_dirs: bool = False) -> UnpackResult:
     """Verify ``base`` against a delta pack, build the new tree, and replace ``base`` (or build under ``out_dir``).
 
     Raises:
@@ -2010,9 +2373,17 @@ def apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool
             In every failure case ``base`` is left exactly as it was.
     """
     base = Path(os.path.abspath(base))
+    _trace(f"apply delta pack {pack_path} to {base}; build under {out_dir if out_dir is not None else '(replace in place)'}; "
+           f"verify only: {verify_only}; --yes: {assume_yes}; keep backup: {keep_backup}; "
+           f"discard unmanaged: {discard_unmanaged}")
     if out_dir is None and recover(base, log=log):
         return UnpackResult(base, 0, 0, ["Recovery finished; run the command again to apply the pack."], True)
     pack_id, header, data = _read_delta_pack(Path(pack_path), max_unpacked_mb)
+    global _EXCLUDE
+    patterns = _clean_patterns(header.get("exclude", []))
+    _EXCLUDE = _fold_patterns(patterns)
+    if patterns:
+        log("Names excluded by this pack (never compared, never changed here): " + ", ".join(patterns))
     if base.is_symlink() or getattr(os.path, "isjunction", lambda _p: False)(base):
         raise PackError(f"{base} is a symlink; pass the real folder path.")
     scan, records, eol_flavours, notes = _verify_old(base, header, normalize_eol, ignore_empty_dirs)
@@ -2021,6 +2392,7 @@ def apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool
         for note in notes:
             log(note)
     if verify_only:
+        _trace("verify only: nothing was changed")
         return UnpackResult(base, len(records), len(scan.dirs), ["Verified only; nothing was changed."])
 
     counts: dict = {}
@@ -2041,9 +2413,11 @@ def apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool
             built = scan_tree(temp)
             built_records = hash_scan(built)
             if not _tree_matches(built.dirs, built_records, header, "new"):
+                _trace_records("rebuilt folder (failed its verification)", built_records)
                 raise PackError("The rebuilt folder failed its final verification; nothing was written.")
             os.chmod(temp, _default_dir_mode())
             os.rename(temp, target)
+            _trace(f"the new folder was built and verified at {target}; the old folder {base} was not touched")
         except BaseException:
             shutil.rmtree(temp, ignore_errors=True)
             raise
@@ -2067,9 +2441,16 @@ def apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool
     new_files_guess = {op[1] for op in header["ops"] if op[0] in ("w", "x", "p", "c")}
     new_files_guess |= {rec[0] for rec in records} - {op[1] for op in header["ops"] if op[0] == "d"}
     carry, dropped, problems = _plan_unmanaged(scan, new_dirs, new_files_guess, discard_unmanaged)
+    for rel in carry:
+        _trace(f"  not managed {rel!r}: kept and moved into the new folder")
+    for rel in dropped:
+        _trace(f"  not managed {rel!r}: dropped (cache, or --discard-unmanaged)")
+    for text in problems:
+        _trace(f"  not managed, blocks the replace: {text}")
     if problems:
         raise PackError("Cannot replace safely; nothing was changed:\n  " + "\n  ".join(problems))
     free = shutil.disk_usage(parent).free
+    _trace(f"free space next to {base}: {free} bytes; needed about {int(header['new_bytes'] * 1.05) + (64 << 20)}")
     if free < header["new_bytes"] * 1.05 + (64 << 20):
         raise PackError(f"Not enough free space next to {base}: need about {header['new_bytes'] // (1 << 20)} MiB, "
                         f"have {free // (1 << 20)} MiB.")
@@ -2085,13 +2466,16 @@ def apply_delta_pack(pack_path: Path, base: Path, out_dir=None, assume_yes: bool
         built = scan_tree(temp)
         built_records = hash_scan(built)
         if not _tree_matches(built.dirs, built_records, header, "new"):
+            _trace_records("rebuilt folder (failed its verification)", built_records)
             raise PackError("The rebuilt folder failed its final verification; the old folder was not touched.")
         message = (f"{summary}\n" + "".join(f"  {note}\n" for note in notes) + f"  {len(carry)} unmanaged entr{'y' if len(carry) == 1 else 'ies'} "
                    f"(such as .git) will be moved across, {len(dropped)} cache entr"
                    f"{'y' if len(dropped) == 1 else 'ies'} dropped.\n  {base} will be REPLACED by the new version.")
         log(message)
         if not _confirm(message, assume_yes):
+            _trace("confirmation: not given")
             raise PackError("Cancelled; the old folder was not touched.")
+        _trace("confirmation: " + ("assumed (--yes)" if assume_yes else "answered yes at the prompt"))
         _commit_replace(base, temp, pack_id, header, scan, carry, dropped, keep_backup, log)
     except SimulatedCrash:
         raise
@@ -2160,12 +2544,15 @@ def preflight(mode: str, paths: dict, options: dict) -> list:
         path = paths.get(key)
         if path is not None and not Path(path).is_dir():
             problems.append(Problem(f"Folder not found: {path}", f"The {key} folder must exist."))
-    pack = paths.get("pack")
+    pack = paths.get("pack", paths.get("old_pack"))
     if pack is not None and not Path(pack).is_file():
         problems.append(Problem(f"Pack file not found: {pack}", "Pass any one part of the pack."))
     elif pack is not None:
         try:
-            _collect_parts(Path(pack))
+            first_parts = _collect_parts(Path(pack))
+            if "old_pack" in paths and first_parts[0]["mode"] == "C":
+                problems.append(Problem("The old side is a delta pack", "Only a full pack (.pack) can be the old side.",
+                                        "pass the full pack part, or the old folder"))
         except PackError as err:
             problems.append(Problem("Pack parts are missing or damaged", str(err), "copy every part again"))
     out_dir = paths.get("out_dir")
@@ -2217,31 +2604,68 @@ def _format_problems(problems: list) -> str:
 
 def _print_pack_result(result: PackResult, kind: str) -> None:
     stats = result.stats
-    print(f"Packed {result.file_count} file(s) and {result.dir_count} folder(s), {result.total_bytes} bytes, "
-          f"into {len(result.parts)} part(s) ({stats['encoding']}, dictionary {stats['dict_bytes'] >> 20} MiB):")
+    _out(f"Packed {result.file_count} file(s) and {result.dir_count} folder(s), {result.total_bytes} bytes, "
+         f"into {len(result.parts)} part(s) ({stats['encoding']}, dictionary {stats['dict_bytes'] >> 20} MiB):")
     for part in result.parts[:5]:
-        print(f"  {part}  ({part.stat().st_size} bytes)")
+        _out(f"  {part}  ({part.stat().st_size} bytes)")
     if len(result.parts) > 5:
-        print(f"  ... {len(result.parts) - 5} more part(s), the last is {result.parts[-1].name}")
+        _out(f"  ... {len(result.parts) - 5} more part(s), the last is {result.parts[-1].name}")
     if kind == "C":
         shown = ", ".join(f"{key}={stats[key]}" for key in ("keep", "add", "modify", "delta", "copy", "chmod", "delete",
                                                             "mk_dirs", "rm_dirs"))
-        print(f"Operations: {shown}")
+        _out(f"Operations: {shown}")
     for label, items in (("Excluded/unmanaged", result.excluded[:10]), ("Skipped", result.skipped),
                          ("WARNING", result.warnings)):
         for item in items:
-            print(f"{label}: {item}")
+            _out(f"{label}: {item}")
     if len(result.excluded) > 10:
-        print(f"Excluded/unmanaged: ... and {len(result.excluded) - 10} more")
+        _out(f"Excluded/unmanaged: ... and {len(result.excluded) - 10} more")
+        for item in result.excluded[10:]:
+            _trace(f"  Excluded/unmanaged (not shown on the console): {item}")
 
 
 def main(argv=None) -> int:
-    """Command-line entry point.
+    """Command-line entry point: runs the tool and writes the run log (pack_unpack_<UTC time>.log).
 
     Returns:
         0 on success, 1 on a reported error, 2 when no argument is given, 3 when the preflight finds problems.
     """
-    parser = argparse.ArgumentParser(
+    global _RUN_LOG
+    args_list = list(sys.argv[1:] if argv is None else argv)
+    previous = _RUN_LOG
+    _RUN_LOG = _RunLog()
+    code = 1
+    try:
+        _trace(f"pack_unpack run started {datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}")
+        _trace(f"command line arguments: {args_list!r}")
+        _trace(f"python {platform.python_version()} on {platform.platform()}")
+        try:
+            _trace(f"current folder: {Path.cwd()}")
+        except OSError:
+            _trace("current folder: not readable")
+        code = _main(args_list)
+        return code
+    except SystemExit as exc:  # argparse usage errors and --help
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+        raise
+    except BaseException:
+        _trace("UNEXPECTED ERROR (not handled by the tool):\n" + traceback.format_exc())
+        raise
+    finally:
+        _RUN_LOG.close(code)
+        _RUN_LOG = previous
+
+
+class _LoggedParser(argparse.ArgumentParser):
+    """ArgumentParser that also records its usage error in the run log (the console text is unchanged)."""
+
+    def error(self, message):
+        _trace(f"usage error: {message}")
+        super().error(message)
+
+
+def _main(argv: list) -> int:
+    parser = _LoggedParser(
         prog="pack_unpack.py",
         description="Pack a folder (or the difference between two folders) into copy-paste-safe text parts.",
         epilog=USAGE_TEXT, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -2265,24 +2689,29 @@ def main(argv=None) -> int:
                         help="accept a --base whose folders that hold no file differ from the pack's old folder "
                              "(git does not keep empty folders); the new folder gets the packed folders")
     parser.add_argument("--verify-only", action="store_true", help="only check that --base matches the delta pack")
+    parser.add_argument("--exclude", action="append", metavar="PATTERN",
+                        help="when packing: leave out files and folders whose name (or path, if the pattern has a "
+                             "'/') matches; repeat for more; stored in a delta pack, so unpacking needs no option")
     args = parser.parse_args(argv)
+    _trace(f"options: {vars(args)!r}")
     for stream in (sys.stdout, sys.stderr):  # a redirected Windows stream may be cp1252; never crash on a name
         try:
             stream.reconfigure(errors="backslashreplace")
         except (AttributeError, ValueError):
             pass
     if sys.version_info < MIN_PYTHON:
-        print(f"ERROR: Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+ is required, found {platform.python_version()}.",
-              file=sys.stderr)
+        _out(f"ERROR: Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+ is required, found {platform.python_version()}.", True)
         return 3
     if not args.paths:
-        print(USAGE_TEXT, file=sys.stderr)
+        _out(USAGE_TEXT, True)
         return 2
 
     out_dir = Path(args.output_dir) if args.output_dir else Path.cwd()
     targets = [Path(p).expanduser() for p in args.paths]
     try:
-        if len(targets) == 2:
+        if len(targets) == 2 and targets[0].is_file():
+            mode, paths = "pack-c", {"old_pack": targets[0], "new": targets[1], "out_dir": out_dir}
+        elif len(targets) == 2:
             mode, paths = "pack-c", {"old": targets[0], "new": targets[1], "out_dir": out_dir}
         elif len(targets) == 1 and targets[0].is_dir():
             mode, paths = "pack-a", {"source": targets[0], "out_dir": out_dir}
@@ -2298,38 +2727,58 @@ def main(argv=None) -> int:
             raise PackError("Pass one folder, two folders (old new), or one pack part.\n\n" + USAGE_TEXT)
         if mode == "apply" and paths["base"] is None:
             raise PackError("A delta pack needs --base <old folder>.")
+        patterns = _clean_patterns(args.exclude or [])
+        if patterns and mode in ("unpack", "apply"):
+            raise PackError("--exclude is used when making a pack. A delta pack carries its own patterns and an "
+                            "unpack needs none.")
+        _log_attach([paths[key] for key in ("source", "old", "new", "base") if paths.get(key) is not None])
+        _trace("run type: " + {"pack-a": "Mode A pack (full pack of one folder)",
+                               "pack-c": "Mode B pack (delta pack of old and new; format id C)"
+                                         + (", old side = a full pack" if "old_pack" in paths else ""),
+                               "unpack": "Mode A unpack (recreate a folder from a full pack)",
+                               "apply": "Mode B unpack (apply a delta pack to --base)"}[mode])
+        _trace("paths: " + ", ".join(f"{key}={value}" for key, value in paths.items() if value is not None))
         problems = preflight(mode, paths, {"dict_mb": args.dict_mb, "out": args.out})
         blocking = [p for p in problems if "not blocking" not in p.title]
+        _trace(f"preflight: {len(blocking)} blocking problem(s), {len(problems) - len(blocking)} note(s)")
         for problem in problems:
             if problem not in blocking:
-                print(f"Note: {problem.title}: {problem.detail}", file=sys.stderr)
+                _out(f"Note: {problem.title}: {problem.detail}", True)
         if blocking:
-            print(_format_problems(blocking), file=sys.stderr)
+            _out(_format_problems(blocking), True)
             return 3
+        if patterns:
+            _out("Excluding every name that matches: " + ", ".join(patterns))
         if mode == "pack-a":
-            _print_pack_result(pack_folder(paths["source"], out_dir, args.encoding, args.dict_mb), "A")
+            _print_pack_result(pack_folder(paths["source"], out_dir, args.encoding, args.dict_mb, patterns), "A")
+        elif mode == "pack-c" and "old_pack" in paths:
+            _out(f"Old side: full pack {paths['old_pack']} (unpacked into a temporary folder, removed afterwards).")
+            _print_pack_result(pack_delta_from_pack(paths["old_pack"], paths["new"], out_dir, args.encoding,
+                                                    args.dict_mb, args.max_unpacked_mb, patterns), "C")
         elif mode == "pack-c":
-            _print_pack_result(pack_delta(paths["old"], paths["new"], out_dir, args.encoding, args.dict_mb), "C")
+            _print_pack_result(pack_delta(paths["old"], paths["new"], out_dir, args.encoding, args.dict_mb,
+                                          patterns), "C")
         elif mode == "unpack":
             result = unpack(paths["pack"], out_dir, args.max_unpacked_mb)
-            print(f"Unpacked {result.file_count} file(s) and {result.dir_count} folder(s) into {result.target}")
+            _out(f"Unpacked {result.file_count} file(s) and {result.dir_count} folder(s) into {result.target}")
             for warning in result.warnings:
-                print(f"Note: {warning}")
+                _out(f"Note: {warning}")
         else:
             result = apply_delta_pack(paths["pack"], paths["base"], paths["out_dir"], args.yes, args.keep_backup,
                                       args.discard_unmanaged, args.verify_only, args.max_unpacked_mb,
-                                      normalize_eol=args.normalize_eol, ignore_empty_dirs=args.ignore_empty_dirs)
-            print(f"Done: {result.target} ({result.file_count} file(s), {result.dir_count} folder(s)).")
+                                      log=_out, normalize_eol=args.normalize_eol,
+                                      ignore_empty_dirs=args.ignore_empty_dirs)
+            _out(f"Done: {result.target} ({result.file_count} file(s), {result.dir_count} folder(s)).")
             for warning in result.warnings:
-                print(f"Note: {warning}")
+                _out(f"Note: {warning}")
     except PackError as err:
-        print(f"ERROR: {err}", file=sys.stderr)
+        _out(f"ERROR: {err}", True)
         return 1
     except OSError as err:
-        print(f"ERROR: {err.strerror or err}: {err.filename or ''}".rstrip(": "), file=sys.stderr)
+        _out(f"ERROR: {err.strerror or err}: {err.filename or ''}".rstrip(": "), True)
         return 1
     except KeyboardInterrupt:
-        print("Interrupted; any temporary folder was removed and the old folder was not touched.", file=sys.stderr)
+        _out("Interrupted; any temporary folder was removed and the old folder was not touched.", True)
         return 1
     return 0
 
